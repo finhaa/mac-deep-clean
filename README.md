@@ -34,14 +34,14 @@ Or skip `npm link` and run the built binary directly with `node dist/index.js <c
 ```bash
 mac-deep-clean scan               # Scan and show reclaimable space
 mac-deep-clean scan --deep        # Also report Electron app state folders (risky)
-mac-deep-clean clean              # Interactive cleanup
-mac-deep-clean clean --dry-run    # Preview only, no deletions
+mac-deep-clean clean              # Interactive cleanup (needs a terminal)
+mac-deep-clean clean --dry-run    # Preview only, no deletions; without a terminal it previews what --yes picks
 mac-deep-clean clean --risky      # Include risky categories and items (docker, APFS snapshots; Electron state also needs --deep)
 mac-deep-clean clean --yes        # Non-interactive; selects only safe items unless you add --risky or --category (see What `clean` picks below); .venv/venv always left to the picker
 mac-deep-clean clean --category docker
 mac-deep-clean doctor             # Full diagnostic with recommendations
-mac-deep-clean purge              # Walk dev roots, delete node_modules/.venv/target/...
-mac-deep-clean purge --dry-run    # Preview project artifact deletion
+mac-deep-clean purge              # Walk dev roots, delete node_modules/.venv/target/... (needs a terminal)
+mac-deep-clean purge --dry-run    # Preview project artifact deletion; without a terminal it previews what --yes picks
 mac-deep-clean purge --yes        # Skip confirmation (leaves .venv/venv for the interactive picker)
 mac-deep-clean purge --path ~/work ~/oss
                                   # Override the default dev search roots
@@ -50,6 +50,11 @@ mac-deep-clean purge --exclude ~/code/client-a
 mac-deep-clean duplicates ~/Downloads --min-size 5MB
                                   # Read-only duplicate file report
 ```
+
+Without a terminal (standard input is a pipe, as in a script, CI or an agent) `clean` and `purge`
+cannot ask anything. With `--yes` they run as usual, with `--dry-run` they preview what `--yes` would
+pick, and with neither they print one line, exit 1 and delete nothing. Ctrl+C at a prompt prints
+`Cancelled.` and exits 130.
 
 ## What `clean` picks
 
@@ -78,6 +83,22 @@ category, as in `clean --category time-machine --yes`, which then picks every it
 - `android`: Android virtual devices (the SDK and its caches are not)
 - `electron`: Electron app state folders, listed only with `--deep`
 - `jetbrains`: JetBrains caches, where LocalHistory lives (the logs are not)
+
+## What the sizes mean
+
+A size shown as `up to X` is an upper bound: deleting the item may give back less. It is used for the
+pnpm store and the Bun cache (their files can be linked or cloned into your projects), for
+`node_modules`, `.venv` and `venv` folders (the same sharing seen from the project side), and for
+Homebrew, unavailable simulators and Temp Files (the cleanup removes only part of what was measured).
+A total that includes one of these says `up to` too.
+
+Freed space counts only what was removed whole. When a folder removal or a cleanup command
+(`docker system prune`, `brew cleanup`, `simctl delete`, the Temp Files `find`) fails partway,
+`clean` and `purge` report it as `not fully removed (some files may be gone)` and give no size for it.
+
+The uv cache (`~/.cache/uv` and `~/Library/Caches/uv`) is listed with its size under "Not cleanable
+by this tool" and is never deleted by it, in any mode. Run `uv cache clean` to clear it. A cache
+moved elsewhere with `UV_CACHE_DIR` is not looked for.
 
 ## Running with sudo
 
@@ -225,6 +246,7 @@ Plus two extra commands:
 - Protected paths (`/System`, `~/Documents`, `~/Desktop`, `~/Downloads`, `~/.ssh`, …) are never touched, nor is any directory that _contains_ one of them.
 - Risky items are excluded from cleanup unless you pass `--risky` or name their `--category`, and `--yes` picks an irreversible item only when you name its `--category` ([the full list](#what-clean-picks)).
 - `--dry-run` is 100% side-effect-free.
+- The uv cache is never deleted; only `uv` clears it.
 - Docker uses `docker system prune`, not manual `rm`.
 - iOS simulators use `xcrun simctl delete`, not manual `rm`.
 - Size calculations timeout after 30s to avoid hangs on SIP-protected dirs.

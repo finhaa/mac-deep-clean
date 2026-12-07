@@ -3,16 +3,35 @@ import chalk from 'chalk';
 import ora from 'ora';
 import { runScanners } from '../runner.js';
 import { getAllScanners } from '../scanners/index.js';
-import type { CleanOptions, ScanResult, ScannerReport } from '../types.js';
-import { colorRisk, colorSize, formatBytes, stripControl, truncate } from '../utils/format.js';
+import type { CleanOptions, CleanResult, ScanResult, ScannerReport } from '../types.js';
+import {
+  anyAtMost,
+  colorRisk,
+  colorSize,
+  formatBytes,
+  markAtMost,
+  stripControl,
+  truncate,
+} from '../utils/format.js';
 import { hasContent, partitionCleanable } from '../utils/partition.js';
-import { autoSelect } from '../utils/selection.js';
+import { addResult, removalSummary } from '../utils/removal.js';
+import { NO_TERMINAL, autoSelect, interactive, pickHint } from '../utils/selection.js';
 import { flushWarnings } from '../utils/warnings.js';
 
 export async function cleanCommand(options: CleanOptions = {}): Promise<void> {
+  if (!interactive() && !options.yes && !options.dryRun) {
+    console.error(chalk.red(NO_TERMINAL));
+    process.exitCode = 1;
+    return;
+  }
+  // Without a terminal a dry run previews what --yes would take.
+  const unattended = options.yes || !interactive();
+
   console.log(chalk.bold.cyan('\n🧹 mac-deep-clean\n'));
   if (options.dryRun) console.log(chalk.yellow('DRY RUN — no files will be deleted.\n'));
-  if (options.deep) console.log(chalk.yellow(`${deepNotice(options)}\n`));
+  if (options.deep) {
+    console.log(chalk.yellow(`${deepNotice({ ...options, yes: unattended })}\n`));
+  }
 
   let scanners = getAllScanners();
   if (options.category) {
@@ -58,7 +77,7 @@ export async function cleanCommand(options: CleanOptions = {}): Promise<void> {
 
   let selected: ScanResult[];
 
-  if (options.yes) {
+  if (unattended) {
     selected = autoSelect(
       nonEmpty,
       Boolean(options.risky || options.category),
@@ -78,13 +97,14 @@ export async function cleanCommand(options: CleanOptions = {}): Promise<void> {
   }
 
   const total = selected.reduce((s, r) => s + r.size, 0);
+  const atMost = anyAtMost(selected);
   console.log(
-    `\n${chalk.bold('Selected:')} ${selected.length} item(s) — ${colorSize(total)} to free`,
+    `\n${chalk.bold('Selected:')} ${selected.length} item(s) — ${markAtMost(total, atMost, colorSize)} to free`,
   );
 
   if (!options.yes && !options.dryRun) {
     const ok = await confirm({
-      message: `Proceed with cleanup? (${formatBytes(total)})`,
+      message: `Proceed with cleanup? (${markAtMost(total, atMost)})`,
       default: false,
     });
     if (!ok) {
@@ -100,12 +120,12 @@ async function promptSelection(reports: ScannerReport[]): Promise<ScanResult[]> 
   const picked: ScanResult[] = [];
   for (const report of reports) {
     console.log(
-      `\n${chalk.bold(report.name)} ${chalk.grey(`(${report.category})`)} — ${colorSize(report.totalSize)} ${chalk.grey(`[${colorRisk(report.risk)}]`)}`,
+      `\n${chalk.bold(report.name)} ${chalk.grey(`(${report.category})`)} — ${markAtMost(report.totalSize, anyAtMost(report.results), colorSize)} ${chalk.grey(`[${colorRisk(report.risk)}]`)}`,
     );
     console.log(chalk.grey(`  ${report.description}`));
 
     const choices = report.results.map((r, idx) => ({
-      name: `${truncate(r.label, 50).padEnd(52)} ${colorSize(r.size)}`,
+      name: `${truncate(r.label, 50).padEnd(52)} ${markAtMost(r.size, r.atMost, colorSize)}`,
       value: idx,
       checked: r.risk === 'safe',
     }));
@@ -133,33 +153,37 @@ async function executeCleanup(selected: ScanResult[], dryRun: boolean): Promise<
     byCategory.set(r.category, list);
   }
 
-  let totalFreed = 0;
-  const allErrors: string[] = [];
+  const total: CleanResult = { freed: 0, errors: [] };
+  let totalAtMost = false;
 
   for (const [category, items] of byCategory) {
     const scanner = scanners.find((s) => s.category === category);
     if (!scanner) continue;
     const spinner = ora(`Cleaning ${scanner.name}…`).start();
     try {
-      const { freed, errors } = await scanner.clean(items, dryRun);
-      totalFreed += freed;
-      allErrors.push(...errors);
-      spinner.succeed(`${scanner.name}: freed ${formatBytes(freed)}`);
+      const result = await scanner.clean(items, dryRun);
+      addResult(total, result);
+      const atMost = anyAtMost(items);
+      totalAtMost ||= atMost && result.freed > 0;
+      spinner[result.incomplete ? 'warn' : 'succeed'](
+        `${scanner.name}: ${removalSummary(result, `freed ${markAtMost(result.freed, atMost)}`)}`,
+      );
     } catch (err) {
       const message = `${scanner.name}: ${stripControl((err as Error).message)}`;
       spinner.fail(message);
-      allErrors.push(message);
+      total.errors.push(message);
     }
   }
 
+  const freed = `Freed ${chalk.bold(markAtMost(total.freed, totalAtMost, colorSize))}`;
   console.log(
-    `\n${chalk.bold.green('✓ Done.')} Freed ${chalk.bold(colorSize(totalFreed))}${dryRun ? chalk.yellow(' (dry run)') : ''}`,
+    `\n${chalk.bold.green('✓ Done.')} ${removalSummary(total, freed)}${dryRun ? chalk.yellow(' (dry run)') : ''}`,
   );
-  if (allErrors.length > 0) {
-    console.log(chalk.yellow(`\n${allErrors.length} warning(s):`));
-    for (const e of allErrors.slice(0, 20))
-      console.log(`  ${chalk.yellow('⚠')} ${stripControl(e)}`);
-    if (allErrors.length > 20) console.log(chalk.grey(`  … and ${allErrors.length - 20} more`));
+  const { errors } = total;
+  if (errors.length > 0) {
+    console.log(chalk.yellow(`\n${errors.length} warning(s):`));
+    for (const e of errors.slice(0, 20)) console.log(`  ${chalk.yellow('⚠')} ${stripControl(e)}`);
+    if (errors.length > 20) console.log(chalk.grey(`  … and ${errors.length - 20} more`));
   }
   console.log();
 }
@@ -178,7 +202,7 @@ function deepNotice({ risky, category, yes }: CleanOptions): string {
 
 function skippedMessage(count: number, options: { risky?: boolean; category?: string }): string {
   const skipped = `Skipped ${count} item(s)`;
-  const pick = 'Run without --yes to pick them';
+  const pick = pickHint();
   if (options.category) return `${skipped} that are virtualenvs. ${pick}.`;
   if (options.risky)
     return `${skipped} that are virtualenvs or need their own --category. ${pick}.`;

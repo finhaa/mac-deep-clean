@@ -1,5 +1,6 @@
 import type { CleanResult, Risk, ScanOptions, ScanResult } from '../types.js';
 import { safeRemove } from '../utils/fs.js';
+import { addFailure } from '../utils/removal.js';
 
 export abstract class BaseScanner {
   abstract readonly name: string;
@@ -10,16 +11,15 @@ export abstract class BaseScanner {
   abstract scan(options?: ScanOptions): Promise<ScanResult[]>;
 
   async clean(results: ScanResult[], dryRun = false): Promise<CleanResult> {
-    let freed = 0;
-    const errors: string[] = [];
+    const result: CleanResult = { freed: 0, errors: [] };
     for (const r of results) {
       try {
         if (!dryRun) await safeRemove(r.path);
-        freed += r.size;
+        result.freed += r.size;
       } catch (err) {
-        errors.push(`${r.path}: ${(err as Error).message}`);
+        addFailure(result, r.path, err);
       }
     }
-    return { freed, errors };
+    return result;
   }
 }

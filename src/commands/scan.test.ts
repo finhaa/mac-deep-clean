@@ -197,3 +197,30 @@ describe('scanCommand --deep banner', () => {
     expect(logged()).not.toContain('leaves Electron out');
   });
 });
+
+describe('scanCommand with a size a delete may not return in full', () => {
+  // The widest figure formatBytes prints, so the marked table cell is as wide as it can get.
+  const widest: ScanResult = { ...item('a', 'pnpm store', 1023 * 1024 * 1024), atMost: true };
+  const line = (text: string) =>
+    logged()
+      .split('\n')
+      .find((l) => l.includes(text)) ?? '';
+
+  it('says "up to" on the item, the table and both totals', async () => {
+    vi.mocked(getAllScanners).mockReturnValue([scanner('a', 'safe', [widest])] as never);
+
+    await scanCommand({});
+
+    expect(line('pnpm store')).toContain(`${'pnpm store'.padEnd(52)} up to 1023 MB`);
+    expect(line('│ Name a')).toContain('│ up to 1023 MB │');
+    expect(line('│ Name a').length).toBeLessThanOrEqual(80);
+    expect(logged()).toContain('Total cleanable: up to 1023 MB');
+    expect(logged()).toContain('Estimated: up to 1023 MB');
+  });
+
+  it('leaves exact sizes unmarked', async () => {
+    vi.mocked(getAllScanners).mockReturnValue([scanner('a', 'safe', [item('a', 'x')])] as never);
+    await scanCommand({});
+    expect(logged()).not.toContain('up to 2');
+  });
+});

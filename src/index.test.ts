@@ -104,6 +104,23 @@ describe('command line wiring', () => {
     }
   });
 
+  it('says "Cancelled." and exits with code 130 when a prompt is interrupted', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const interrupted = Object.assign(new Error('User force closed the prompt'), {
+      name: 'ExitPromptError',
+    });
+    calls.purge.mockRejectedValue(interrupted);
+    try {
+      await cli('purge');
+      expect(error.mock.calls).toEqual([['Cancelled.']]);
+      expect(exit.mock.calls).toEqual([[130]]);
+    } finally {
+      exit.mockRestore();
+      error.mockRestore();
+    }
+  });
+
   it('does not exit by itself when the command succeeds', async () => {
     const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     try {

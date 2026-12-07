@@ -7,10 +7,12 @@ import {
   checkPurgeRoot,
   isCheckedByDefault,
 } from '../scanners/project-artifacts.js';
-import type { ScanResult } from '../types.js';
-import { colorSize, formatBytes, stripControl, truncate } from '../utils/format.js';
+import type { CleanResult, ScanResult } from '../types.js';
+import { anyAtMost, colorSize, markAtMost, stripControl, truncate } from '../utils/format.js';
 import { isDirectory, resolveDeletionTarget, safeRemove } from '../utils/fs.js';
 import { expandHome } from '../utils/paths.js';
+import { addFailure, removalSummary } from '../utils/removal.js';
+import { NO_TERMINAL, interactive, pickHint } from '../utils/selection.js';
 
 interface PurgeOptions {
   dryRun?: boolean;
@@ -20,6 +22,12 @@ interface PurgeOptions {
 }
 
 export async function purgeCommand(options: PurgeOptions = {}): Promise<void> {
+  if (!interactive() && !options.yes && !options.dryRun) {
+    console.error(chalk.red(NO_TERMINAL));
+    process.exitCode = 1;
+    return;
+  }
+
   console.log(chalk.bold.cyan('\n🗑  mac-deep-clean purge — project build artifacts\n'));
   if (options.dryRun) console.log(chalk.yellow('DRY RUN — no files will be deleted.\n'));
 
@@ -58,33 +66,35 @@ export async function purgeCommand(options: PurgeOptions = {}): Promise<void> {
   }
 
   const total = results.reduce((s, r) => s + r.size, 0);
-  console.log(`\n${chalk.bold('Total reclaimable:')} ${colorSize(total)}\n`);
+  const atMost = anyAtMost(results);
+  console.log(`\n${chalk.bold('Total reclaimable:')} ${markAtMost(total, atMost, colorSize)}\n`);
+  const row = (r: ScanResult) =>
+    `${truncate(r.label, 60).padEnd(62)} ${markAtMost(r.size, r.atMost, colorSize)}`;
 
   let selected: ScanResult[];
 
-  if (options.yes) {
+  // Without a terminal a dry run previews what --yes would take.
+  if (options.yes || !interactive()) {
     selected = results.filter((r) => isCheckedByDefault(r.path));
     for (const r of selected.slice(0, 30)) {
-      console.log(`  ${chalk.grey('•')} ${truncate(r.label, 60).padEnd(62)} ${colorSize(r.size)}`);
+      console.log(`  ${chalk.grey('•')} ${row(r)}`);
     }
     if (selected.length > 30) {
       console.log(chalk.grey(`  … and ${selected.length - 30} more`));
     }
     const skipped = results.length - selected.length;
     if (skipped > 0) {
-      console.log(
-        chalk.grey(`\nSkipped ${skipped} virtualenv dir(s). Run without --yes to pick them.`),
-      );
+      console.log(chalk.grey(`\nSkipped ${skipped} virtualenv dir(s). ${pickHint()}.`));
     }
   } else {
     const choices = results.map((r, idx) => ({
-      name: `${truncate(r.label, 60).padEnd(62)} ${colorSize(r.size)}`,
+      name: row(r),
       value: idx,
       checked: isCheckedByDefault(r.path),
     }));
 
     const selectedIdx = await checkbox<number>({
-      message: `Select dirs to delete (${formatBytes(total)} total):`,
+      message: `Select dirs to delete (${markAtMost(total, atMost)} total):`,
       choices,
       pageSize: 20,
       loop: false,
@@ -99,13 +109,14 @@ export async function purgeCommand(options: PurgeOptions = {}): Promise<void> {
   }
 
   const selectedTotal = selected.reduce((s, r) => s + r.size, 0);
+  const selectedAtMost = anyAtMost(selected);
   console.log(
-    `\n${chalk.bold('Selected:')} ${selected.length} dir(s) — ${colorSize(selectedTotal)} to free`,
+    `\n${chalk.bold('Selected:')} ${selected.length} dir(s) — ${markAtMost(selectedTotal, selectedAtMost, colorSize)} to free`,
   );
 
   if (!options.yes && !options.dryRun) {
     const ok = await confirm({
-      message: `Proceed with deletion? (${formatBytes(selectedTotal)})`,
+      message: `Proceed with deletion? (${markAtMost(selectedTotal, selectedAtMost)})`,
       default: false,
     });
     if (!ok) {
@@ -118,19 +129,22 @@ export async function purgeCommand(options: PurgeOptions = {}): Promise<void> {
 }
 
 async function deleteAll(results: ScanResult[], dryRun: boolean): Promise<void> {
-  let freed = 0;
-  const errors: string[] = [];
+  const result: CleanResult = { freed: 0, errors: [] };
   const spinner = ora(`Deleting ${results.length} dirs…`).start();
   for (const r of results) {
     try {
       if (dryRun) await resolveDeletionTarget(r.path);
       else await safeRemove(r.path);
-      freed += r.size;
+      result.freed += r.size;
     } catch (err) {
-      errors.push(`${r.path}: ${(err as Error).message}`);
+      addFailure(result, r.path, err);
     }
   }
-  spinner.succeed(`Freed ${formatBytes(freed)}${dryRun ? ' (dry run)' : ''}`);
+  const freed = `Freed ${markAtMost(result.freed, anyAtMost(results))}`;
+  spinner[result.incomplete ? 'warn' : 'succeed'](
+    `${removalSummary(result, freed)}${dryRun ? ' (dry run)' : ''}`,
+  );
+  const { errors } = result;
   if (errors.length > 0) {
     console.log(chalk.yellow(`\n${errors.length} warning(s):`));
     for (const e of errors.slice(0, 20)) console.log(`  ${chalk.yellow('⚠')} ${stripControl(e)}`);

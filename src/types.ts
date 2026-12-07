@@ -30,6 +30,11 @@ export interface ScanResult {
    * `pod repo update` recreates.
    */
   irreversible?: boolean;
+  /**
+   * True when cleaning the item may give back less than `size`: files shared with
+   * other places on disk, or a cleanup that takes only part of what was measured.
+   */
+  atMost?: boolean;
 }
 
 export interface ScannerReport {
@@ -43,8 +48,11 @@ export interface ScannerReport {
 }
 
 export interface CleanResult {
+  /** Bytes of the items removed whole. */
   freed: number;
   errors: string[];
+  /** How many items a removal started on and did not finish; absent when none. */
+  incomplete?: number;
 }
 
 export interface ScanOptions {

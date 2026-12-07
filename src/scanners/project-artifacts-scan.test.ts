@@ -167,3 +167,24 @@ describe('ProjectArtifactsScanner.scan filters', () => {
     expect(await scanner(root).scan()).toEqual([]);
   });
 });
+
+describe('ProjectArtifactsScanner.scan sizes a delete may not return in full', () => {
+  it('marks node_modules and virtualenvs, whose files a package store may share, and nothing else', async () => {
+    for (const dir of ['js/node_modules', 'py/.venv', 'old/venv', 'rust/target', 'web/.next']) {
+      await artifact(path.join(root, dir));
+    }
+    await fs.writeFile(path.join(root, 'rust/Cargo.toml'), '[package]');
+
+    const marked = (await scanner(root).scan())
+      .map((r) => `${path.relative(root, r.path)}:${Boolean(r.atMost)}`)
+      .sort();
+
+    expect(marked).toEqual([
+      'js/node_modules:true',
+      'old/venv:true',
+      'py/.venv:true',
+      'rust/target:false',
+      'web/.next:false',
+    ]);
+  });
+});

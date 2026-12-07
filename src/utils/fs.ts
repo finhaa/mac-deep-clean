@@ -1,7 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type { CleanResult } from '../types.js';
 import { run, shellQuote } from './exec.js';
 import { assertSafeToDelete } from './paths.js';
+import { IncompleteRemovalError, addFailure } from './removal.js';
 import { addPermissionWarning } from './warnings.js';
 
 const SIZE_TIMEOUT_MS = 30_000;
@@ -135,38 +137,41 @@ async function resolveLeaf(leaf: string): Promise<string> {
   return real;
 }
 
+// A folder that fails to go may already have lost files; anything else that fails to go is still whole.
+// `force` ignores a missing path, and only that, so no existence check may stand in front of this.
+async function removeResolved(real: string): Promise<void> {
+  try {
+    await fs.rm(real, { recursive: true, force: true });
+  } catch (err) {
+    if (!(await isDirectory(real))) throw err;
+    throw new IncompleteRemovalError((err as Error).message);
+  }
+}
+
 export async function safeRemove(target: string): Promise<void> {
-  const real = await resolveDeletionTarget(target);
-  if (!(await pathExists(real))) return;
-  await fs.rm(real, { recursive: true, force: true });
+  await removeResolved(await resolveDeletionTarget(target));
 }
 
 /**
  * Remove the contents of a directory but keep the directory itself and any child named in `keep`.
  * `freed` counts only children that are really gone; every other child adds a message to `errors`.
  */
-export async function clearDir(
-  dir: string,
-  keep: readonly string[] = [],
-): Promise<{ freed: number; errors: string[] }> {
-  let freed = 0;
-  const errors: string[] = [];
-  if (!(await isDirectory(dir))) return { freed, errors };
+export async function clearDir(dir: string, keep: readonly string[] = []): Promise<CleanResult> {
+  const result: CleanResult = { freed: 0, errors: [] };
+  if (!(await isDirectory(dir))) return result;
   for (const name of await listDir(dir)) {
     if (keep.includes(name)) continue;
     const child = path.join(dir, name);
     const size = await getSize(child);
     try {
-      const real = await resolveDeletionTarget(child);
-      await fs.rm(real, { recursive: true, force: true });
+      await removeResolved(await resolveDeletionTarget(child));
+      if (await pathExists(child)) throw new IncompleteRemovalError('still exists after removal');
+      result.freed += size;
     } catch (err) {
-      errors.push(`${child}: ${(err as Error).message}`);
-      continue;
+      addFailure(result, child, err);
     }
-    if (await pathExists(child)) errors.push(`${child}: still exists after removal`);
-    else freed += size;
   }
-  return { freed, errors };
+  return result;
 }
 
 /** Bytes under `dir`, leaving out the children named in `keep`. */

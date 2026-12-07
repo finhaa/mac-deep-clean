@@ -1,6 +1,6 @@
 import path from 'node:path';
 import chalk from 'chalk';
-import type { Risk } from '../types.js';
+import type { Risk, ScanResult } from '../types.js';
 import { HOME, isInside } from './paths.js';
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -29,6 +29,16 @@ export function colorSize(bytes: number): string {
   if (bytes >= 10 * 1024 ** 3) return chalk.red.bold(s);
   if (bytes >= 1024 ** 3) return chalk.yellow(s);
   return chalk.white(s);
+}
+
+/** Whether a total of these sizes is only an upper bound. */
+export function anyAtMost(items: readonly ScanResult[]): boolean {
+  return items.some((item) => item.atMost && item.size > 0);
+}
+
+// "up to" goes in the size column, which has room for it: a note beside the label would shorten the path.
+export function markAtMost(bytes: number, atMost?: boolean, format = formatBytes): string {
+  return atMost && bytes > 0 ? `up to ${format(bytes)}` : format(bytes);
 }
 
 // File names and plist content are attacker-controlled text: a raw ESC or CR could overwrite the review line,

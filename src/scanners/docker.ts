@@ -3,6 +3,7 @@ import type { CleanResult, ScanResult } from '../types.js';
 import { commandExists, run } from '../utils/exec.js';
 import { getSize, pathExists } from '../utils/fs.js';
 import { HOME } from '../utils/paths.js';
+import { IncompleteRemovalError, addFailure } from '../utils/removal.js';
 import { BaseScanner } from './base-scanner.js';
 
 const SIZE_MULTIPLIERS: Record<string, number> = {
@@ -76,8 +77,7 @@ export class DockerScanner extends BaseScanner {
   }
 
   override async clean(results: ScanResult[], dryRun = false): Promise<CleanResult> {
-    let freed = 0;
-    const errors: string[] = [];
+    const result: CleanResult = { freed: 0, errors: [] };
 
     for (const r of results) {
       if (r.path === 'docker:system') {
@@ -86,18 +86,18 @@ export class DockerScanner extends BaseScanner {
             timeout: 120_000,
           });
           if (code !== 0) {
-            errors.push(`docker prune: ${stderr}`);
+            addFailure(result, 'docker prune', new IncompleteRemovalError(stderr));
             continue;
           }
         }
-        freed += r.size;
+        result.freed += r.size;
       } else {
-        errors.push(
+        result.errors.push(
           `${r.path}: skipped — reset Docker Desktop VM via Docker Desktop app to reclaim`,
         );
       }
     }
 
-    return { freed, errors };
+    return result;
   }
 }

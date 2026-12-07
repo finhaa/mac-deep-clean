@@ -26,6 +26,9 @@ export const HOMES: readonly string[] = [
   ),
 ];
 
+// Home-relative. Only uv clears its cache: it is listed by size and never offered for deletion.
+export const UV_CACHE_DIRS = ['Library/Caches/uv', '.cache/uv'];
+
 const HOME_SUBTREES = [
   'Documents',
   'Desktop',

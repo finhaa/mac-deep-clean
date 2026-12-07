@@ -75,6 +75,12 @@ program
   });
 
 program.parseAsync(process.argv).catch((err) => {
+  // Ctrl+C at a prompt: inquirer rejects with this, and it is the user's choice, not a crash.
+  if (err instanceof Error && err.name === 'ExitPromptError') {
+    console.error('Cancelled.');
+    process.exit(130);
+    return;
+  }
   console.error(err);
   process.exit(1);
 });

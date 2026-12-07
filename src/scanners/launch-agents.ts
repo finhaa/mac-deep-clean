@@ -4,6 +4,7 @@ import type { CleanResult, ScanResult } from '../types.js';
 import { run, shellQuote } from '../utils/exec.js';
 import { canWriteDir, isDirectory, listDir, safeRemove } from '../utils/fs.js';
 import { HOME } from '../utils/paths.js';
+import { addFailure } from '../utils/removal.js';
 import { BaseScanner } from './base-scanner.js';
 
 export class LaunchAgentsScanner extends BaseScanner {
@@ -44,20 +45,19 @@ export class LaunchAgentsScanner extends BaseScanner {
   }
 
   override async clean(results: ScanResult[], dryRun = false): Promise<CleanResult> {
-    let freed = 0;
-    const errors: string[] = [];
+    const result: CleanResult = { freed: 0, errors: [] };
     for (const r of results) {
       try {
         if (!dryRun) {
           await bootOut(r.path);
           await safeRemove(r.path);
         }
-        freed += r.size;
+        result.freed += r.size;
       } catch (err) {
-        errors.push(`${r.path}: ${(err as Error).message}`);
+        addFailure(result, r.path, err);
       }
     }
-    return { freed, errors };
+    return result;
   }
 }
 

@@ -4,7 +4,14 @@ import ora from 'ora';
 import { runScanners } from '../runner.js';
 import { getAllScanners } from '../scanners/index.js';
 import { run } from '../utils/exec.js';
-import { colorRisk, colorSize, formatBytes, stripControl } from '../utils/format.js';
+import {
+  anyAtMost,
+  colorRisk,
+  colorSize,
+  formatBytes,
+  markAtMost,
+  stripControl,
+} from '../utils/format.js';
 import { getSize, pathExists } from '../utils/fs.js';
 import { partitionCleanable } from '../utils/partition.js';
 import { HOME } from '../utils/paths.js';
@@ -94,7 +101,7 @@ export async function doctorCommand(): Promise<void> {
     hasRec = true;
     const marker = r.risk === 'risky' ? chalk.red('⚠') : chalk.yellow('⚠');
     console.log(
-      `  ${marker} ${r.name}: ${colorSize(r.totalSize)} ${chalk.grey(`[${colorRisk(r.risk)}]`)} — ${chalk.cyan(`mac-deep-clean clean --category ${r.category}`)}`,
+      `  ${marker} ${r.name}: ${markAtMost(r.totalSize, anyAtMost(r.results), colorSize)} ${chalk.grey(`[${colorRisk(r.risk)}]`)} — ${chalk.cyan(`mac-deep-clean clean --category ${r.category}`)}`,
     );
   }
   if (!hasRec) console.log(chalk.green('  ✓ Nothing significant to recommend.'));
@@ -108,5 +115,6 @@ export async function doctorCommand(): Promise<void> {
   }
 
   const total = reports.reduce((s, r) => s + r.totalSize, 0);
-  console.log(`\n${chalk.bold('Total potential:')} ${colorSize(total)}\n`);
+  const atMost = anyAtMost(reports.flatMap((r) => r.results));
+  console.log(`\n${chalk.bold('Total potential:')} ${markAtMost(total, atMost, colorSize)}\n`);
 }

@@ -1,6 +1,14 @@
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { colorRisk, colorSize, formatBytes, stripControl, tildify, truncate } from './format.js';
+import {
+  anyAtMost,
+  colorRisk,
+  colorSize,
+  formatBytes,
+  stripControl,
+  tildify,
+  truncate,
+} from './format.js';
 import { HOME } from './paths.js';
 
 describe('formatBytes', () => {
@@ -22,6 +30,25 @@ describe('formatBytes', () => {
 
   it('uses no decimals for values ≥ 100', () => {
     expect(formatBytes(150 * 1024 ** 3)).toBe('150 GB');
+  });
+});
+
+describe('anyAtMost', () => {
+  const item = (size: number, atMost?: boolean) => ({
+    path: '/x',
+    size,
+    label: 'x',
+    category: 'x',
+    risk: 'safe' as const,
+    atMost,
+  });
+
+  it('marks a total that includes a marked item', () => {
+    expect(anyAtMost([item(10), item(1, true)])).toBe(true);
+  });
+
+  it('leaves a total unmarked when its only marked item has no size', () => {
+    expect(anyAtMost([item(10), item(0, true)])).toBe(false);
   });
 });
 

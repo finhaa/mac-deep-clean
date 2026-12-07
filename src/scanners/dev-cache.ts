@@ -4,6 +4,13 @@ import { getSize, pathExists } from '../utils/fs.js';
 import { HOME, UV_CACHE_DIRS } from '../utils/paths.js';
 import { BaseScanner } from './base-scanner.js';
 
+// pre-commit keeps more than cache in its folder, so no unattended run may take it.
+const PRE_COMMIT = {
+  risk: 'moderate',
+  byHand: true,
+  description: "Also holds pre-commit's patch* backups of unstaged changes; --yes never removes it",
+} as const;
+
 export class DevCacheScanner extends BaseScanner {
   readonly name = 'Developer Caches';
   readonly category = 'dev-cache';
@@ -36,8 +43,8 @@ export class DevCacheScanner extends BaseScanner {
       { rel: 'Library/Caches/deno', label: 'Deno cache' },
       { rel: 'Library/Caches/CocoaPods', label: 'CocoaPods cache' },
       { rel: '.cocoapods/repos', label: 'CocoaPods repos', risk: 'moderate' },
-      { rel: 'Library/Caches/pre-commit', label: 'pre-commit cache' },
-      { rel: '.cache/pre-commit', label: 'pre-commit cache (xdg)' },
+      { rel: 'Library/Caches/pre-commit', label: 'pre-commit cache', ...PRE_COMMIT },
+      { rel: '.cache/pre-commit', label: 'pre-commit cache (xdg)', ...PRE_COMMIT },
       { rel: 'Library/Caches/Composer', label: 'Composer cache' },
       { rel: 'Library/Caches/Bazel', label: 'Bazel cache' },
       { rel: '.terraform.d/plugin-cache', label: 'Terraform plugin cache' },
@@ -58,6 +65,7 @@ export class DevCacheScanner extends BaseScanner {
         description: t.description ?? t.label,
         cleanable: t.cleanable,
         atMost: t.atMost,
+        byHand: t.byHand,
       });
     }
     return results;

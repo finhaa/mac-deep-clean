@@ -22,5 +22,6 @@ export function autoSelect(
     .flatMap((r) => r.results)
     .filter((item) => includeAllRisks || item.risk === 'safe')
     .filter((item) => explicitCategory || !item.irreversible)
+    .filter((item) => !item.byHand)
     .filter((item) => item.category !== 'project-artifacts' || isCheckedByDefault(item.path));
 }

@@ -167,7 +167,7 @@ describe('cleanCommand --yes skip message', () => {
     vi.mocked(getAllScanners).mockReturnValue([safe, backups()] as never);
     await cleanCommand({ yes: true, risky: true });
     expect(logged()).toContain(
-      'Skipped 1 item(s) that are virtualenvs or need their own --category',
+      'Skipped 1 item(s) that are only picked by hand or need their own --category',
     );
     expect(logged()).not.toContain('--risky');
     expect(logged()).not.toContain('not safe');
@@ -189,7 +189,7 @@ describe('cleanCommand --yes skip message', () => {
   it('gives the category wording when --risky and --category are both given', async () => {
     vi.mocked(getAllScanners).mockReturnValue([venv()] as never);
     await cleanCommand({ yes: true, risky: true, category: 'project-artifacts' });
-    expect(logged()).toContain('Skipped 1 item(s) that are virtualenvs. Run without --yes');
+    expect(logged()).toContain('Skipped 1 item(s) that are only picked by hand. Run without --yes');
     expect(logged()).not.toContain('their own --category');
     expect(logged()).not.toContain('--risky');
   });
@@ -197,7 +197,7 @@ describe('cleanCommand --yes skip message', () => {
   it('does not ask for a category that was given', async () => {
     vi.mocked(getAllScanners).mockReturnValue([venv()] as never);
     await cleanCommand({ yes: true, category: 'project-artifacts' });
-    expect(logged()).toContain('Skipped 1 item(s) that are virtualenvs.');
+    expect(logged()).toContain('Skipped 1 item(s) that are only picked by hand.');
     expect(logged()).not.toContain('--risky');
     expect(logged()).not.toContain('their own --category');
   });

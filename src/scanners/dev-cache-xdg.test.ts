@@ -24,18 +24,34 @@ vi.mock('ora', () => {
   return { default: () => spinner };
 });
 vi.mock('@inquirer/prompts', () => ({ checkbox: vi.fn(), confirm: vi.fn() }));
+// Only the scanners that stay inside HOME: a clean of every category would also run the ones that act on
+// the real machine.
+vi.mock('./index.js', async () => {
+  const { DevCacheScanner } = await import('./dev-cache.js');
+  const { UserCacheScanner } = await import('./user-cache.js');
+  return { getAllScanners: () => [new DevCacheScanner(), new UserCacheScanner()] };
+});
 
 import { checkbox, confirm } from '@inquirer/prompts';
 import { cleanCommand } from '../commands/clean.js';
 import { bigBuffer } from '../testing/files.js';
 import { setTerminal } from '../testing/terminal.js';
+import type { CleanOptions } from '../types.js';
 import { HOME } from '../utils/paths.js';
 import { DevCacheScanner } from './dev-cache.js';
 import { ProjectArtifactsScanner } from './project-artifacts.js';
 import { UserCacheScanner } from './user-cache.js';
 
+type Choice = { name: string; value: number; checked: boolean };
+
 const home = (...parts: string[]) => path.join(h.home, ...parts);
 const UV = ['.cache/uv', 'Library/Caches/uv'];
+const PRE_COMMIT = ['.cache/pre-commit', 'Library/Caches/pre-commit'];
+const UNATTENDED = [
+  ['--yes', { yes: true }],
+  ['--yes --risky', { yes: true, risky: true }],
+  ['--yes --category dev-cache', { yes: true, category: 'dev-cache' }],
+] as const;
 
 async function cache(rel: string, data: Buffer = bigBuffer()): Promise<void> {
   await fsp.mkdir(home(rel), { recursive: true });
@@ -44,6 +60,22 @@ async function cache(rel: string, data: Buffer = bigBuffer()): Promise<void> {
 
 const scanned = async () =>
   (await new DevCacheScanner().scan()).map((r) => ({ ...r, rel: path.relative(h.home, r.path) }));
+
+/** Runs clean at a terminal and ticks what `pick` keeps of each list. */
+async function cleanTicking(
+  options: CleanOptions,
+  pick: (choice: Choice) => boolean,
+): Promise<Choice[]> {
+  const offered: Choice[] = [];
+  setTerminal(true);
+  vi.mocked(checkbox).mockImplementation((async ({ choices }: { choices: Choice[] }) => {
+    offered.push(...choices);
+    return choices.filter(pick).map((c) => c.value);
+  }) as never);
+  vi.mocked(confirm).mockResolvedValue(true);
+  await cleanCommand(options);
+  return offered;
+}
 
 beforeEach(async () => {
   expect(HOME).toBe(h.home);
@@ -61,12 +93,42 @@ afterAll(async () => {
   await fsp.rm(h.home, { recursive: true, force: true });
 });
 
-describe('the pre-commit cache under ~/.cache', () => {
-  it('is offered as a safe, cleanable item', async () => {
-    await cache('.cache/pre-commit');
+describe('the pre-commit caches', () => {
+  it.each(PRE_COMMIT)('offers %s for a pick by hand and says why', async (rel) => {
+    await cache(rel);
     const [result] = await scanned();
-    expect(result).toMatchObject({ rel: '.cache/pre-commit', risk: 'safe' });
+    expect(result).toMatchObject({ rel, risk: 'moderate', byHand: true });
+    expect(result?.description).toContain('patch* backups of unstaged changes');
     expect(result?.cleanable).toBeUndefined();
+  });
+
+  it.each(UNATTENDED)(
+    'survive clean %s, which does delete the other caches',
+    async (_name, options) => {
+      for (const rel of [...PRE_COMMIT, '.npm/_cacache']) await cache(rel);
+
+      await cleanCommand({ ...options });
+
+      expect(fs.existsSync(home('.npm/_cacache'))).toBe(false);
+      for (const rel of PRE_COMMIT) expect(fs.existsSync(home(rel, 'blob'))).toBe(true);
+    },
+  );
+
+  it('start unticked in the interactive list', async () => {
+    for (const rel of PRE_COMMIT) await cache(rel);
+
+    const offered = await cleanTicking({}, (c) => c.checked);
+
+    expect(offered.map((c) => c.checked)).toEqual([false, false]);
+    for (const rel of PRE_COMMIT) expect(fs.existsSync(home(rel, 'blob'))).toBe(true);
+  });
+
+  it('are deleted when ticked by hand', async () => {
+    for (const rel of PRE_COMMIT) await cache(rel);
+
+    await cleanTicking({}, () => true);
+
+    for (const rel of PRE_COMMIT) expect(fs.existsSync(home(rel))).toBe(false);
   });
 });
 
@@ -86,29 +148,18 @@ describe('the uv cache', () => {
     expect(await new UserCacheScanner().scan()).toEqual([]);
   });
 
-  it.each([
-    ['--yes', { yes: true }],
-    ['--yes --risky', { yes: true, risky: true }],
-    ['--yes --category dev-cache', { yes: true, category: 'dev-cache' }],
-    ['an interactive run that ticks every box', {}],
-  ])('survives clean with %s, which does delete the other caches', async (_name, options) => {
-    for (const rel of [...UV, '.npm/_cacache']) await cache(rel);
-    setTerminal(true);
-    const offered: string[] = [];
-    vi.mocked(checkbox).mockImplementation((async ({
-      choices,
-    }: { choices: { name: string; value: number }[] }) => {
-      offered.push(...choices.map((c) => c.name));
-      return choices.map((c) => c.value);
-    }) as never);
-    vi.mocked(confirm).mockResolvedValue(true);
+  it.each([...UNATTENDED, ['an interactive run that ticks every box', {}] as const])(
+    'survives clean with %s, which does delete the other caches',
+    async (_name, options) => {
+      for (const rel of [...UV, '.npm/_cacache']) await cache(rel);
 
-    await cleanCommand({ ...options, category: 'dev-cache' });
+      const offered = await cleanTicking({ ...options }, () => true);
 
-    expect(fs.existsSync(home('.npm/_cacache'))).toBe(false);
-    for (const rel of UV) expect(fs.existsSync(home(rel, 'blob'))).toBe(true);
-    expect(offered.filter((name) => name.includes('uv'))).toEqual([]);
-  });
+      expect(fs.existsSync(home('.npm/_cacache'))).toBe(false);
+      for (const rel of UV) expect(fs.existsSync(home(rel, 'blob'))).toBe(true);
+      expect(offered.filter((c) => c.name.includes('uv'))).toEqual([]);
+    },
+  );
 
   it('holds nothing purge offers, even when the search root covers it', async () => {
     await cache('.cache/uv/archive-v0/pkg/node_modules');

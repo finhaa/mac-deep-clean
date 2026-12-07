@@ -203,8 +203,8 @@ function deepNotice({ risky, category, yes }: CleanOptions): string {
 function skippedMessage(count: number, options: { risky?: boolean; category?: string }): string {
   const skipped = `Skipped ${count} item(s)`;
   const pick = pickHint();
-  if (options.category) return `${skipped} that are virtualenvs. ${pick}.`;
+  if (options.category) return `${skipped} that are only picked by hand. ${pick}.`;
   if (options.risky)
-    return `${skipped} that are virtualenvs or need their own --category. ${pick}.`;
-  return `${skipped} that are not safe, are virtualenvs or need their own --category. ${pick}, or add --risky for the rest.`;
+    return `${skipped} that are only picked by hand or need their own --category. ${pick}.`;
+  return `${skipped} that are not safe, are only picked by hand or need their own --category. ${pick}, or add --risky for the rest.`;
 }

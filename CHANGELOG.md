@@ -216,13 +216,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   owns is also skipped when a folder inside it is not writable, or is sticky and holds someone
   else's files, since that delete would stop partway. A run under sudo still lists every entry.
 - A removal that fails partway (`ENOTEMPTY`, `EACCES`) is no longer reported as freeing nothing.
-  `clean` and `purge` count only what was removed whole and report the rest as
+  `clean` and `purge` do not count a failed removal as freed and report a partial one as
   `not fully removed (some files may be gone)`, with no size. This covers folder removals and failed
   `docker system prune`, `brew cleanup`, `simctl delete` and Temp Files `find` runs. An entry in a
   folder that may not be looked into is no longer counted as freed.
-- Developer Caches finds the pre-commit cache under `~/.cache/pre-commit`.
-- The uv cache (`~/.cache/uv` and `~/Library/Caches/uv`) is listed with its size and the hint to run
-  `uv cache clean`, and is never deleted, in any mode.
+- Developer Caches finds the pre-commit cache under `~/.cache/pre-commit`. It and
+  `~/Library/Caches/pre-commit` also hold pre-commit's `patch*` backups of unstaged changes, so both
+  are now moderate and no `--yes` run picks them, not even `--category dev-cache`.
+- A uv cache of 10 MB or more that is a real folder in a default location (`~/.cache/uv`,
+  `~/Library/Caches/uv`) is listed with its size and the hint to run `uv cache clean`, and is never
+  deleted from there, in any mode.
 - Sizes that a delete may not return in full read `up to X`: the pnpm store, the Bun cache,
   `node_modules`, virtualenvs, Homebrew, unavailable simulators and Temp Files, and any total that
   includes one of them.

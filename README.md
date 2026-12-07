@@ -37,7 +37,7 @@ mac-deep-clean scan --deep        # Also report Electron app state folders (risk
 mac-deep-clean clean              # Interactive cleanup (needs a terminal)
 mac-deep-clean clean --dry-run    # Preview only, no deletions; without a terminal it previews what --yes picks
 mac-deep-clean clean --risky      # Include risky categories and items (docker, APFS snapshots; Electron state also needs --deep)
-mac-deep-clean clean --yes        # Non-interactive; selects only safe items unless you add --risky or --category (see What `clean` picks below); .venv/venv always left to the picker
+mac-deep-clean clean --yes        # Non-interactive; selects only safe items unless you add --risky or --category (see What `clean` picks below); .venv/venv and the pre-commit caches always left to the picker
 mac-deep-clean clean --category docker
 mac-deep-clean doctor             # Full diagnostic with recommendations
 mac-deep-clean purge              # Walk dev roots, delete node_modules/.venv/target/... (needs a terminal)
@@ -66,8 +66,10 @@ pick, and with neither they print one line, exit 1 and delete nothing. Ctrl+C at
   `--category electron`, and `--yes` picks them only with `--category electron`.
 - With `--yes` only safe items are picked unless you pass `--risky` or name a `--category`. `--yes --risky` adds
   the moderate and risky ones except the irreversible items, and `--yes --category <name>` picks every item of
-  that category, irreversible ones too. `.venv` and `venv` folders are never picked by `--yes`, not even with
-  `--category project-artifacts`.
+  that category, irreversible ones too. `.venv` and `venv` folders and the pre-commit caches are never picked
+  by `--yes`, not even with `--category project-artifacts` or `--category dev-cache`. The pre-commit caches
+  (`~/.cache/pre-commit` and `~/Library/Caches/pre-commit`) also hold pre-commit's `patch*` backups of unstaged
+  changes.
 
 Irreversible items cannot be undone. In the interactive list they are not marked and none of them
 starts ticked, so one is cleaned only if you tick it. `--yes` picks them only when you name their
@@ -92,13 +94,15 @@ pnpm store and the Bun cache (their files can be linked or cloned into your proj
 Homebrew, unavailable simulators and Temp Files (the cleanup removes only part of what was measured).
 A total that includes one of these says `up to` too.
 
-Freed space counts only what was removed whole. When a folder removal or a cleanup command
+A failed removal is not counted as freed. When a folder removal or a cleanup command
 (`docker system prune`, `brew cleanup`, `simctl delete`, the Temp Files `find`) fails partway,
 `clean` and `purge` report it as `not fully removed (some files may be gone)` and give no size for it.
 
-The uv cache (`~/.cache/uv` and `~/Library/Caches/uv`) is listed with its size under "Not cleanable
-by this tool" and is never deleted by it, in any mode. Run `uv cache clean` to clear it. A cache
-moved elsewhere with `UV_CACHE_DIR` is not looked for.
+The uv cache is covered in its default locations (`~/.cache/uv` and `~/Library/Caches/uv`) when it is
+a real folder there. From 10 MB it is listed with its size under "Not cleanable by this tool", and it
+is never deleted from those folders, in any mode. Run `uv cache clean` to clear it. A cache moved
+elsewhere (`UV_CACHE_DIR`, `XDG_CACHE_HOME`, a symlink) is not looked for, and one moved into another
+folder of `~/Library/Caches` can be cleaned along with that folder.
 
 ## Running with sudo
 
@@ -246,7 +250,7 @@ Plus two extra commands:
 - Protected paths (`/System`, `~/Documents`, `~/Desktop`, `~/Downloads`, `~/.ssh`, …) are never touched, nor is any directory that _contains_ one of them.
 - Risky items are excluded from cleanup unless you pass `--risky` or name their `--category`, and `--yes` picks an irreversible item only when you name its `--category` ([the full list](#what-clean-picks)).
 - `--dry-run` is 100% side-effect-free.
-- The uv cache is never deleted; only `uv` clears it.
+- The uv cache in its default locations is never deleted; run `uv cache clean` to clear it.
 - Docker uses `docker system prune`, not manual `rm`.
 - iOS simulators use `xcrun simctl delete`, not manual `rm`.
 - Size calculations timeout after 30s to avoid hangs on SIP-protected dirs.

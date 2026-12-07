@@ -1,15 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const spin = vi.hoisted(() => ({ failed: [] as string[] }));
+const spin = vi.hoisted(() => ({
+  failed: [] as string[],
+  succeeded: [] as string[],
+  warned: [] as string[],
+}));
 
 vi.mock('ora', () => {
+  const record = (list: string[]) => (text: string) => {
+    list.push(text);
+    return spinner;
+  };
   const spinner = {
     start: () => spinner,
-    succeed: () => spinner,
-    fail: (text: string) => {
-      spin.failed.push(text);
-      return spinner;
-    },
+    succeed: record(spin.succeeded),
+    warn: record(spin.warned),
+    fail: record(spin.failed),
   };
   return { default: () => spinner };
 });
@@ -18,6 +24,7 @@ vi.mock('../scanners/index.js', () => ({ getAllScanners: vi.fn() }));
 
 import { checkbox, confirm } from '@inquirer/prompts';
 import { getAllScanners } from '../scanners/index.js';
+import { setTerminal } from '../testing/terminal.js';
 import type { Risk, ScanResult } from '../types.js';
 import { cleanCommand } from './clean.js';
 
@@ -46,6 +53,11 @@ let mixed: ReturnType<typeof fakeScanner>;
 
 beforeEach(() => {
   spin.failed.length = 0;
+  spin.succeeded.length = 0;
+  spin.warned.length = 0;
+  vi.mocked(checkbox).mockClear();
+  vi.mocked(confirm).mockClear();
+  setTerminal(true);
   safe = fakeScanner('safe-cat', 'safe', [item('safe-cat', 'safe')]);
   moderate = fakeScanner('moderate-cat', 'moderate', [item('moderate-cat', 'moderate')]);
   risky = fakeScanner('risky-cat', 'risky', [item('risky-cat', 'risky')]);
@@ -155,7 +167,7 @@ describe('cleanCommand --yes skip message', () => {
     vi.mocked(getAllScanners).mockReturnValue([safe, backups()] as never);
     await cleanCommand({ yes: true, risky: true });
     expect(logged()).toContain(
-      'Skipped 1 item(s) that are virtualenvs or need their own --category',
+      'Skipped 1 item(s) that are only picked by hand or need their own --category',
     );
     expect(logged()).not.toContain('--risky');
     expect(logged()).not.toContain('not safe');
@@ -177,7 +189,7 @@ describe('cleanCommand --yes skip message', () => {
   it('gives the category wording when --risky and --category are both given', async () => {
     vi.mocked(getAllScanners).mockReturnValue([venv()] as never);
     await cleanCommand({ yes: true, risky: true, category: 'project-artifacts' });
-    expect(logged()).toContain('Skipped 1 item(s) that are virtualenvs. Run without --yes');
+    expect(logged()).toContain('Skipped 1 item(s) that are only picked by hand. Run without --yes');
     expect(logged()).not.toContain('their own --category');
     expect(logged()).not.toContain('--risky');
   });
@@ -185,7 +197,7 @@ describe('cleanCommand --yes skip message', () => {
   it('does not ask for a category that was given', async () => {
     vi.mocked(getAllScanners).mockReturnValue([venv()] as never);
     await cleanCommand({ yes: true, category: 'project-artifacts' });
-    expect(logged()).toContain('Skipped 1 item(s) that are virtualenvs.');
+    expect(logged()).toContain('Skipped 1 item(s) that are only picked by hand.');
     expect(logged()).not.toContain('--risky');
     expect(logged()).not.toContain('their own --category');
   });
@@ -488,5 +500,142 @@ describe('cleanCommand --deep banner', () => {
     const promised = Object.keys(PROMISES).filter((phrase) => banner?.includes(phrase));
     expect(promised, banner).toHaveLength(1);
     expect(PROMISES[promised[0] ?? '']?.(seen), `${banner} ${JSON.stringify(seen)}`).toBe(true);
+  });
+});
+
+describe('cleanCommand without a terminal', () => {
+  beforeEach(() => setTerminal(false));
+
+  const errors = () => vi.mocked(console.error).mock.calls.map((c) => c.join(' '));
+
+  it('refuses without --yes or --dry-run: one line, exit 1, nothing scanned or deleted', async () => {
+    await cleanCommand({});
+
+    expect(errors()).toEqual([
+      'No terminal to pick in: pass --yes to take the default selection, or --dry-run to preview it.',
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect(console.log).not.toHaveBeenCalled();
+    expect(vi.mocked(checkbox)).not.toHaveBeenCalled();
+    for (const s of [safe, moderate, risky, mixed]) expect(s.scan).not.toHaveBeenCalled();
+  });
+
+  it('previews the default selection on --dry-run, with no prompt', async () => {
+    await cleanCommand({ dryRun: true });
+
+    expect(vi.mocked(checkbox)).not.toHaveBeenCalled();
+    expect(vi.mocked(confirm)).not.toHaveBeenCalled();
+    expect(cleanedLabels(safe)).toEqual(['safe-cat-item']);
+    expect(cleanedLabels(mixed)).toEqual(['mixed-safe']);
+    expect(moderate.clean).not.toHaveBeenCalled();
+    expect(safe.clean.mock.calls[0]?.[1]).toBe(true);
+    expect(logged()).toContain('Run in a terminal without --yes to pick them');
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('previews what --dry-run --risky would take', async () => {
+    await cleanCommand({ dryRun: true, risky: true });
+    expect(cleanedLabels(moderate)).toEqual(['moderate-cat-item']);
+    expect(safe.clean.mock.calls[0]?.[1]).toBe(true);
+  });
+
+  it('still cleans for --yes', async () => {
+    await cleanCommand({ yes: true });
+    expect(cleanedLabels(safe)).toEqual(['safe-cat-item']);
+    expect(safe.clean.mock.calls[0]?.[1]).toBe(false);
+  });
+});
+
+describe('cleanCommand with a size a delete may not return in full', () => {
+  const shared = (label: string): ScanResult => ({
+    ...item('safe-cat', 'safe', label),
+    atMost: true,
+  });
+  const only = (...items: ScanResult[]) => {
+    const scanner = fakeScanner('safe-cat', 'safe', items);
+    vi.mocked(getAllScanners).mockReturnValue([scanner] as never);
+    return scanner;
+  };
+
+  it('says "up to" on the report, the choice, the selection, the prompt and the result', async () => {
+    only(shared('pnpm store'));
+    vi.mocked(checkbox).mockResolvedValue([0] as never);
+    vi.mocked(confirm).mockResolvedValue(true as never);
+
+    await cleanCommand({});
+
+    const { choices } = vi.mocked(checkbox).mock.calls[0]?.[0] as unknown as {
+      choices: { name: string }[];
+    };
+    expect(choices[0]?.name).toBe(`${'pnpm store'.padEnd(52)} up to 1000 B`);
+    expect(logged()).toContain('(safe-cat) — up to 1000 B');
+    expect(logged()).toContain('Selected: 1 item(s) — up to 1000 B to free');
+    expect(vi.mocked(confirm)).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Proceed with cleanup? (up to 1000 B)' }),
+    );
+    expect(spin.succeeded).toContain('safe-cat: freed up to 1000 B');
+    expect(logged()).toContain('Done. Freed up to 1000 B');
+  });
+
+  it('carries the mark into a total that holds one such item', async () => {
+    only(item('safe-cat', 'safe', 'exact'), shared('shared'));
+    await cleanCommand({ yes: true, dryRun: true });
+    expect(logged()).toContain('Selected: 2 item(s) — up to 2.0 KB to free');
+    expect(logged()).toContain('Done. Freed up to 2.0 KB (dry run)');
+  });
+
+  it('leaves exact sizes unmarked', async () => {
+    await cleanCommand({ yes: true });
+    expect([logged(), ...spin.succeeded].join('\n')).not.toContain('up to 1');
+  });
+
+  it('does not cut a long label shorter than an unmarked one', async () => {
+    const label = `/Users/someone/${'deep/'.repeat(20)}node_modules`;
+    only(item('safe-cat', 'safe', label), shared(label));
+    vi.mocked(checkbox).mockResolvedValue([] as never);
+
+    await cleanCommand({});
+
+    const { choices } = vi.mocked(checkbox).mock.calls[0]?.[0] as unknown as {
+      choices: { name: string }[];
+    };
+    expect(choices[1]?.name.slice(0, 53)).toBe(choices[0]?.name.slice(0, 53));
+  });
+});
+
+describe('cleanCommand when a removal fails part way', () => {
+  const NOT_FULLY = '1 item(s) not fully removed (some files may be gone)';
+  const only = (freed: number) => {
+    safe.clean.mockResolvedValue({
+      freed,
+      incomplete: 1,
+      errors: ['/x: not fully removed (some files may be gone): EACCES'],
+    } as never);
+    vi.mocked(getAllScanners).mockReturnValue([safe] as never);
+  };
+
+  it('counts what was removed whole and names the rest without a number', async () => {
+    only(2048);
+    await cleanCommand({ yes: true });
+    expect(spin.warned).toEqual([`safe-cat: freed 2.0 KB, ${NOT_FULLY}`]);
+    expect(logged()).toContain(`Done. Freed 2.0 KB, ${NOT_FULLY}`);
+    expect(logged()).toContain('/x: not fully removed (some files may be gone): EACCES');
+  });
+
+  it('claims no "freed 0 B" when nothing was removed whole', async () => {
+    only(0);
+    await cleanCommand({ yes: true });
+    expect(spin.warned).toEqual([`safe-cat: ${NOT_FULLY}`]);
+    expect(spin.succeeded.join('\n')).not.toContain('freed');
+    expect(logged()).toContain(`Done. ${NOT_FULLY}`);
+    expect(logged()).not.toContain('Freed 0 B');
+  });
+
+  it('adds the counts of every category into the last line', async () => {
+    only(0);
+    moderate.clean.mockResolvedValue({ freed: 0, incomplete: 2, errors: [] } as never);
+    vi.mocked(getAllScanners).mockReturnValue([safe, moderate] as never);
+    await cleanCommand({ yes: true, risky: true });
+    expect(logged()).toContain('Done. 3 item(s) not fully removed (some files may be gone)');
   });
 });

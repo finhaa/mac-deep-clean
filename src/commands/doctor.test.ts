@@ -269,3 +269,22 @@ describe('doctorCommand', () => {
     expect(output).not.toContain('NaN');
   });
 });
+
+describe('doctorCommand with a size a delete may not return in full', () => {
+  it('says "up to" on the recommendation and the total', async () => {
+    const shared = report('dev-cache', 'Developer Caches', 2 * GB);
+    shared.results[0] = { ...shared.results[0], atMost: true } as never;
+    state.reports = [shared];
+
+    await doctorCommand();
+
+    expect(output).toContain('Developer Caches: up to 2.0 GB [moderate]');
+    expect(output).toContain('Total potential: up to 2.0 GB');
+  });
+
+  it('leaves exact sizes unmarked', async () => {
+    state.reports = [report('logs', 'Logs', 2 * GB)];
+    await doctorCommand();
+    expect(output).not.toContain('up to');
+  });
+});

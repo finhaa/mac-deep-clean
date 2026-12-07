@@ -2,6 +2,7 @@ import path from 'node:path';
 import type { CleanResult, ScanResult } from '../types.js';
 import { canWriteDir, clearDir, getSize, pathExists } from '../utils/fs.js';
 import { HOME } from '../utils/paths.js';
+import { addResult } from '../utils/removal.js';
 import { BaseScanner } from './base-scanner.js';
 
 export class DiagnosticReportsScanner extends BaseScanner {
@@ -37,17 +38,11 @@ export class DiagnosticReportsScanner extends BaseScanner {
   }
 
   override async clean(results: ScanResult[], dryRun = false): Promise<CleanResult> {
-    let freed = 0;
-    const errors: string[] = [];
+    const result: CleanResult = { freed: 0, errors: [] };
     for (const r of results) {
-      if (dryRun) {
-        freed += r.size;
-        continue;
-      }
-      const cleared = await clearDir(r.path);
-      freed += cleared.freed;
-      errors.push(...cleared.errors);
+      if (dryRun) result.freed += r.size;
+      else addResult(result, await clearDir(r.path));
     }
-    return { freed, errors };
+    return result;
   }
 }

@@ -79,6 +79,19 @@ describe('tempCandidates', () => {
 });
 
 describe('TempFilesScanner', () => {
+  it('marks its size as an upper bound, since only files older than a day go', async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mdc-temp-'));
+    await fs.writeFile(path.join(dir, 'big.bin'), Buffer.alloc(11 * 1024 * 1024, 1));
+    const scanner = new TempFilesScanner();
+    scanner.trustedTempRoot = /./;
+    const tmpdir = vi.spyOn(os, 'tmpdir').mockReturnValue(dir);
+
+    const [result] = await scanner.scan();
+    tmpdir.mockRestore();
+
+    expect(result).toMatchObject({ path: dir, atMost: true });
+  });
+
   it('reports as freed only the bytes of files it actually deleted', async () => {
     dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mdc-temp-'));
     const oldFile = path.join(dir, 'old.bin');
@@ -246,7 +259,7 @@ describe('TempFilesScanner', () => {
     const { errors, freed } = await new TempFilesScanner().clean([result(dir)], false);
 
     expect(freed).toBe(0);
-    expect(errors).toEqual([`${dir}: find: boom`]);
+    expect(errors).toEqual([`${dir}: not fully removed (some files may be gone): find: boom`]);
   });
 
   it('names the exit code when find fails without a message', async () => {
@@ -255,7 +268,7 @@ describe('TempFilesScanner', () => {
 
     const { errors } = await new TempFilesScanner().clean([result(dir)], false);
 
-    expect(errors).toEqual([`${dir}: find exited 2`]);
+    expect(errors).toEqual([`${dir}: not fully removed (some files may be gone): find exited 2`]);
   });
 
   it('removes files only, never an old folder', async () => {

@@ -1,8 +1,15 @@
 import path from 'node:path';
 import type { ScanResult } from '../types.js';
 import { getSize, pathExists } from '../utils/fs.js';
-import { HOME } from '../utils/paths.js';
+import { HOME, UV_CACHE_DIRS } from '../utils/paths.js';
 import { BaseScanner } from './base-scanner.js';
+
+// pre-commit keeps more than cache in its folder, so no unattended run may take it.
+const PRE_COMMIT = {
+  risk: 'moderate',
+  byHand: true,
+  description: "Also holds pre-commit's patch* backups of unstaged changes; --yes never removes it",
+} as const;
 
 export class DevCacheScanner extends BaseScanner {
   readonly name = 'Developer Caches';
@@ -11,9 +18,10 @@ export class DevCacheScanner extends BaseScanner {
   readonly risk = 'safe' as const;
 
   async scan(): Promise<ScanResult[]> {
-    const targets: Array<{ rel: string; label: string; risk?: 'safe' | 'moderate' }> = [
-      { rel: 'Library/pnpm/store', label: 'pnpm store' },
-      { rel: '.pnpm-store', label: 'pnpm store (legacy)' },
+    const targets: Array<{ rel: string; label: string } & Partial<ScanResult>> = [
+      // The package managers link or clone store files into projects, which keep them after the delete.
+      { rel: 'Library/pnpm/store', label: 'pnpm store', atMost: true },
+      { rel: '.pnpm-store', label: 'pnpm store (legacy)', atMost: true },
       { rel: '.npm/_cacache', label: 'npm cache' },
       { rel: 'Library/Caches/Yarn', label: 'Yarn cache' },
       { rel: '.cache/yarn', label: 'Yarn cache (xdg)' },
@@ -25,12 +33,18 @@ export class DevCacheScanner extends BaseScanner {
       { rel: '.m2/repository', label: 'Maven repository', risk: 'moderate' },
       { rel: 'Library/Caches/pip', label: 'pip cache' },
       { rel: 'Library/Caches/pypoetry', label: 'Poetry cache' },
-      { rel: 'Library/Caches/uv', label: 'uv cache' },
-      { rel: '.bun/install/cache', label: 'Bun cache' },
+      ...UV_CACHE_DIRS.map((rel) => ({
+        rel,
+        label: `uv cache (~/${rel})`,
+        description: 'Run `uv cache clean` to clear it; mac-deep-clean never deletes it',
+        cleanable: false,
+      })),
+      { rel: '.bun/install/cache', label: 'Bun cache', atMost: true },
       { rel: 'Library/Caches/deno', label: 'Deno cache' },
       { rel: 'Library/Caches/CocoaPods', label: 'CocoaPods cache' },
       { rel: '.cocoapods/repos', label: 'CocoaPods repos', risk: 'moderate' },
-      { rel: 'Library/Caches/pre-commit', label: 'pre-commit cache' },
+      { rel: 'Library/Caches/pre-commit', label: 'pre-commit cache', ...PRE_COMMIT },
+      { rel: '.cache/pre-commit', label: 'pre-commit cache (xdg)', ...PRE_COMMIT },
       { rel: 'Library/Caches/Composer', label: 'Composer cache' },
       { rel: 'Library/Caches/Bazel', label: 'Bazel cache' },
       { rel: '.terraform.d/plugin-cache', label: 'Terraform plugin cache' },
@@ -48,7 +62,10 @@ export class DevCacheScanner extends BaseScanner {
         label: t.label,
         category: this.category,
         risk: t.risk ?? 'safe',
-        description: t.label,
+        description: t.description ?? t.label,
+        cleanable: t.cleanable,
+        atMost: t.atMost,
+        byHand: t.byHand,
       });
     }
     return results;

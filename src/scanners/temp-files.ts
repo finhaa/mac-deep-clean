@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { CleanResult, ScanResult } from '../types.js';
 import { run, shellQuote } from '../utils/exec.js';
 import { getSize, pathExists, resolveDeletionTarget } from '../utils/fs.js';
+import { IncompleteRemovalError, addFailure } from '../utils/removal.js';
 import { BaseScanner } from './base-scanner.js';
 
 export interface TempCandidate {
@@ -48,20 +49,20 @@ export class TempFilesScanner extends BaseScanner {
         category: this.category,
         risk: this.risk,
         description: c.description,
+        atMost: true,
       });
     }
     return results;
   }
 
   override async clean(results: ScanResult[], dryRun = false): Promise<CleanResult> {
-    let freed = 0;
-    const errors: string[] = [];
+    const result: CleanResult = { freed: 0, errors: [] };
     const user = os.userInfo().username;
     for (const r of results) {
       try {
         await resolveDeletionTarget(r.path);
         if (dryRun) {
-          freed += r.size;
+          result.freed += r.size;
           continue;
         }
         const before = await getSize(r.path);
@@ -69,15 +70,12 @@ export class TempFilesScanner extends BaseScanner {
           `find ${shellQuote(r.path)} -user ${shellQuote(user)} -type f -mmin +1440 -delete`,
           { timeout: 60_000 },
         );
-        if (code !== 0) {
-          errors.push(`${r.path}: ${stderr.trim() || `find exited ${code}`}`);
-          continue;
-        }
-        freed += Math.max(0, before - (await getSize(r.path)));
+        if (code !== 0) throw new IncompleteRemovalError(stderr.trim() || `find exited ${code}`);
+        result.freed += Math.max(0, before - (await getSize(r.path)));
       } catch (err) {
-        errors.push(`${r.path}: ${(err as Error).message}`);
+        addFailure(result, r.path, err);
       }
     }
-    return { freed, errors };
+    return result;
   }
 }

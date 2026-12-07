@@ -5,7 +5,14 @@ import type { ScanResult } from '../types.js';
 import { findDirsNamed } from '../utils/find.js';
 import { tildify } from '../utils/format.js';
 import { getSize, isDirectory, pathExists } from '../utils/fs.js';
-import { HOME, HOMES, findProtectedDescendant, isInside, isProtectedPath } from '../utils/paths.js';
+import {
+  HOME,
+  HOMES,
+  UV_CACHE_DIRS,
+  findProtectedDescendant,
+  isInside,
+  isProtectedPath,
+} from '../utils/paths.js';
 import { BaseScanner } from './base-scanner.js';
 
 const SEARCH_ROOTS = [
@@ -45,6 +52,12 @@ const ARTIFACT_DIRS = [
 
 const MAX_DEPTH = 5;
 
+// Installs whose files a package manager may share with its store, so a delete can give back less.
+const SHARES_FILES = new Set(['node_modules', '.venv', 'venv']);
+
+// `purge --path` can name a folder that holds a uv cache, and only uv may clear one.
+const UV_CACHES = HOMES.flatMap((home) => UV_CACHE_DIRS.map((rel) => path.join(home, rel)));
+
 export class ProjectArtifactsScanner extends BaseScanner {
   readonly name = 'Project Build Artifacts';
   readonly category = 'project-artifacts';
@@ -63,7 +76,7 @@ export class ProjectArtifactsScanner extends BaseScanner {
     if (roots.length === 0) return [];
 
     const protectedDirs = this.protectedDirs ?? (await defaultProtectedDirs(this.ownDir));
-    const skip = [...this.excludeRoots, ...protectedDirs];
+    const skip = [...this.excludeRoots, ...protectedDirs, ...UV_CACHES];
     const results: ScanResult[] = [];
 
     for (const root of roots) {
@@ -80,6 +93,7 @@ export class ProjectArtifactsScanner extends BaseScanner {
           category: this.category,
           risk: this.risk,
           description: 'Build artifact — rebuilds from source on next build',
+          atMost: SHARES_FILES.has(path.basename(target)),
         });
       }
     }

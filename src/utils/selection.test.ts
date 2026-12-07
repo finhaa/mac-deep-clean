@@ -63,6 +63,12 @@ describe('autoSelect', () => {
     });
   });
 
+  it('never picks an item that is picked by hand, not even by its category', () => {
+    const held = report([{ ...item('/h', 'moderate'), byHand: true }]);
+    expect(autoSelect([held], true)).toEqual([]);
+    expect(autoSelect([held], true, true)).toEqual([]);
+  });
+
   it('decides from the flag, never from the category name', () => {
     const named = report([
       { ...item('/by-name', 'moderate'), category: 'ios-backups' },

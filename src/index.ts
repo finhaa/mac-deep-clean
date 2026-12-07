@@ -36,7 +36,7 @@ program
   )
   .option(
     '-y, --yes',
-    'Skip prompts; selects only safe items unless --risky or --category is set (irreversible items need their own --category; .venv/venv are never auto-picked)',
+    'Skip prompts; selects only safe items unless --risky or --category is set (irreversible items need their own --category; pre-commit caches and .venv/venv are never auto-picked)',
   )
   .option('-c, --category <name>', 'Only clean a specific category')
   .option(
@@ -75,6 +75,12 @@ program
   });
 
 program.parseAsync(process.argv).catch((err) => {
+  // Ctrl+C at a prompt: inquirer rejects with this, and it is the user's choice, not a crash.
+  if (err instanceof Error && err.name === 'ExitPromptError') {
+    console.error('Cancelled.');
+    process.exit(130);
+    return;
+  }
   console.error(err);
   process.exit(1);
 });

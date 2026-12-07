@@ -30,6 +30,13 @@ export interface ScanResult {
    * `pod repo update` recreates.
    */
   irreversible?: boolean;
+  /** True when only a person may pick the item: no `--yes` takes it, not even by its `--category`. */
+  byHand?: boolean;
+  /**
+   * True when cleaning the item may give back less than `size`: files shared with
+   * other places on disk, or a cleanup that takes only part of what was measured.
+   */
+  atMost?: boolean;
 }
 
 export interface ScannerReport {
@@ -43,8 +50,14 @@ export interface ScannerReport {
 }
 
 export interface CleanResult {
+  /**
+   * Bytes booked for the removals that did not fail; a docker, brew or simctl run that succeeds books
+   * the size the scan measured, even when it removed less.
+   */
   freed: number;
   errors: string[];
+  /** How many items a removal started on and did not finish; absent when none. */
+  incomplete?: number;
 }
 
 export interface ScanOptions {

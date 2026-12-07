@@ -8,9 +8,18 @@ const state = vi.hoisted(() => ({
   scanners: [] as { searchRoots: string[] | null; excludeRoots: string[]; scan: () => unknown }[],
   rm: undefined as unknown,
 }));
+const spin = vi.hoisted(() => ({ succeeded: [] as string[] }));
 
 vi.mock('ora', () => {
-  const spinner = { start: () => spinner, succeed: () => spinner, fail: () => spinner };
+  const spinner = {
+    start: () => spinner,
+    succeed: (text: string) => {
+      spin.succeeded.push(text);
+      return spinner;
+    },
+    warn: () => spinner,
+    fail: () => spinner,
+  };
   return { default: () => spinner };
 });
 vi.mock('@inquirer/prompts', () => ({ checkbox: vi.fn(), confirm: vi.fn() }));
@@ -38,7 +47,9 @@ vi.mock('../scanners/project-artifacts.js', async (importOriginal) => {
 });
 
 import { checkbox, confirm } from '@inquirer/prompts';
+import { setTerminal } from '../testing/terminal.js';
 import type { ScanResult } from '../types.js';
+import { truncate } from '../utils/format.js';
 import { purgeCommand } from './purge.js';
 
 const art = (p: string): ScanResult => ({
@@ -58,6 +69,10 @@ beforeEach(() => {
   state.results = [art(NODE_MODULES), art(VENV)];
   state.scanners.length = 0;
   rm().mockClear();
+  vi.mocked(checkbox).mockClear();
+  vi.mocked(confirm).mockClear();
+  setTerminal(true);
+  spin.succeeded.length = 0;
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -300,5 +315,101 @@ describe('purgeCommand terminal safety', () => {
     expect(choices[0]?.name).toContain('Evil?[2K?Label');
     expect(choices[0]?.name).not.toContain('\u001b[2K');
     expect(choices[0]?.name).not.toContain('\r');
+  });
+});
+
+const printed = () => vi.mocked(console.log).mock.calls.map((c) => c.join(' '));
+
+describe('purgeCommand without a terminal', () => {
+  beforeEach(() => setTerminal(false));
+
+  it('refuses without --yes or --dry-run: one line, exit 1, nothing scanned or deleted', async () => {
+    await purgeCommand({});
+
+    expect(vi.mocked(console.error).mock.calls.map((c) => c.join(' '))).toEqual([
+      'No terminal to pick in: pass --yes to take the default selection, or --dry-run to preview it.',
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect(console.log).not.toHaveBeenCalled();
+    expect(state.scanners).toEqual([]);
+    expect(vi.mocked(checkbox)).not.toHaveBeenCalled();
+    expect(rm()).not.toHaveBeenCalled();
+  });
+
+  it('previews the default selection on --dry-run, with no prompt', async () => {
+    await purgeCommand({ dryRun: true });
+
+    expect(vi.mocked(checkbox)).not.toHaveBeenCalled();
+    expect(vi.mocked(confirm)).not.toHaveBeenCalled();
+    const out = printed().join('\n');
+    expect(out).toContain(NODE_MODULES);
+    expect(out).not.toContain(VENV);
+    expect(out).toContain(
+      'Skipped 1 virtualenv dir(s). Run in a terminal without --yes to pick them.',
+    );
+    expect(rm()).not.toHaveBeenCalled();
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('still deletes the default selection for --yes', async () => {
+    await purgeCommand({ yes: true });
+    expect(removed()).toEqual([NODE_MODULES]);
+  });
+});
+
+describe('purgeCommand with a size a delete may not return in full', () => {
+  const LONG = `~/code/${'a-rather-long-folder-name/'.repeat(4)}node_modules`;
+  // The widest figure formatBytes prints, so these rows are as wide as a marked row can get.
+  const shared = (p: string, label = p): ScanResult => ({
+    ...art(p),
+    label,
+    size: 1023 * 1024 * 1024,
+    atMost: true,
+  });
+  const choicesAndMessage = () =>
+    vi.mocked(checkbox).mock.calls[0]?.[0] as unknown as {
+      message: string;
+      choices: { name: string }[];
+    };
+
+  it('keeps the path column of a preview row and stays within 80 columns', async () => {
+    state.results = [shared(NODE_MODULES, LONG)];
+    await purgeCommand({ yes: true, dryRun: true });
+
+    const row = printed().find((line) => line.startsWith('  • ')) ?? '';
+    expect(row).toBe(`  • ${truncate(LONG, 60).padEnd(62)} up to 1023 MB`);
+    expect(row.length).toBeLessThanOrEqual(80);
+  });
+
+  it('keeps the path column of a choice and stays within 80 columns with the checkbox', async () => {
+    state.results = [shared(NODE_MODULES, LONG)];
+    vi.mocked(checkbox).mockResolvedValue([] as never);
+    await purgeCommand({});
+
+    const name = choicesAndMessage().choices[0]?.name ?? '';
+    expect(name).toBe(`${truncate(LONG, 60).padEnd(62)} up to 1023 MB`);
+    // inquirer draws a cursor, a box and a space before the name
+    expect(name.length + 3).toBeLessThanOrEqual(80);
+  });
+
+  it('says "up to" on the total, the picker, the selection, the prompt and the result', async () => {
+    state.results = [{ ...art(NODE_MODULES), atMost: true }, art(VENV)];
+    vi.mocked(checkbox).mockResolvedValue([0, 1] as never);
+    vi.mocked(confirm).mockResolvedValue(true as never);
+
+    await purgeCommand({});
+
+    const out = printed().join('\n');
+    expect(out).toContain('Total reclaimable: up to 40.0 MB');
+    expect(choicesAndMessage().message).toBe('Select dirs to delete (up to 40.0 MB total):');
+    expect(choicesAndMessage().choices.map((c) => c.name.slice(63))).toEqual([
+      'up to 20.0 MB',
+      '20.0 MB',
+    ]);
+    expect(out).toContain('Selected: 2 dir(s) — up to 40.0 MB to free');
+    expect(vi.mocked(confirm)).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Proceed with deletion? (up to 40.0 MB)' }),
+    );
+    expect(spin.succeeded).toContain('Freed up to 40.0 MB');
   });
 });

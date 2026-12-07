@@ -1,6 +1,7 @@
 import type { CleanResult, ScanResult } from '../types.js';
 import { asInvokingUser, run } from '../utils/exec.js';
 import { getSize, pathExists } from '../utils/fs.js';
+import { IncompleteRemovalError, addFailure } from '../utils/removal.js';
 import { BaseScanner } from './base-scanner.js';
 
 export class HomebrewScanner extends BaseScanner {
@@ -27,24 +28,24 @@ export class HomebrewScanner extends BaseScanner {
         category: this.category,
         risk: this.risk,
         description: `brew cleanup -s --prune=all, frees at most this size (cache at ${cachePath})`,
+        atMost: true,
       },
     ];
   }
 
   override async clean(results: ScanResult[], dryRun = false): Promise<CleanResult> {
-    let freed = 0;
-    const errors: string[] = [];
+    const result: CleanResult = { freed: 0, errors: [] };
     for (const r of results) {
       if (dryRun) {
-        freed += r.size;
+        result.freed += r.size;
         continue;
       }
       const { code, stderr } = await run(asInvokingUser('brew cleanup -s --prune=all'), {
         timeout: 120_000,
       });
-      if (code !== 0) errors.push(`brew cleanup: ${stderr}`);
-      else freed += r.size;
+      if (code === 0) result.freed += r.size;
+      else addFailure(result, 'brew cleanup', new IncompleteRemovalError(stderr));
     }
-    return { freed, errors };
+    return result;
   }
 }

@@ -83,6 +83,7 @@ describe('HomebrewScanner', () => {
     expect(result?.description).toContain(cache);
     expect(result?.description).toContain('--prune=all');
     expect(result?.description).toContain('at most');
+    expect(result?.atMost).toBe(true);
   });
 
   it('reports nothing for a cache folder that is missing or empty', async () => {
@@ -103,6 +104,8 @@ describe('HomebrewScanner', () => {
     const failed = await new HomebrewScanner().clean([item('brew:cleanup')]);
     expect(failed.freed).toBe(0);
     expect(failed.errors[0]).toContain('no space');
+    expect(failed.errors[0]).toContain('not fully removed (some files may be gone)');
+    expect(failed.incomplete).toBe(1);
   });
 
   it('runs nothing on a dry run', async () => {
@@ -122,7 +125,11 @@ describe('IosSimulatorsScanner', () => {
     expect(await new IosSimulatorsScanner().scan()).toEqual([]);
     existsMock.mockResolvedValue(true);
     const [result] = await new IosSimulatorsScanner().scan();
-    expect(result).toMatchObject({ path: 'xcrun:simctl:unavailable', size: 9 * MB });
+    expect(result).toMatchObject({
+      path: 'xcrun:simctl:unavailable',
+      size: 9 * MB,
+      atMost: true,
+    });
     expect(result?.description).toContain('at most');
   });
 
@@ -202,11 +209,12 @@ describe('IosSimulatorsScanner', () => {
 
   it('reports a simctl failure and does not count its size', async () => {
     runMock.mockResolvedValue(fail('simctl broke'));
-    const { freed, errors } = await new IosSimulatorsScanner().clean([
+    const { freed, errors, incomplete } = await new IosSimulatorsScanner().clean([
       item('xcrun:simctl:unavailable', 2 * MB),
     ]);
     expect(freed).toBe(0);
     expect(errors[0]).toContain('simctl broke');
+    expect(incomplete).toBe(1);
   });
 
   it('touches nothing on a dry run', async () => {
@@ -258,9 +266,12 @@ describe('DockerScanner', () => {
 
   it('reports a failed prune and does not count its size', async () => {
     runMock.mockResolvedValueOnce(fail('prune failed'));
-    const { freed, errors } = await new DockerScanner().clean([item('docker:system', 7)]);
+    const { freed, errors, incomplete } = await new DockerScanner().clean([
+      item('docker:system', 7),
+    ]);
     expect(freed).toBe(0);
     expect(errors[0]).toContain('prune failed');
+    expect(incomplete).toBe(1);
   });
 });
 

@@ -3,6 +3,7 @@ import type { CleanResult, ScanResult } from '../types.js';
 import { asInvokingUser, commandExists, run } from '../utils/exec.js';
 import { getSize, pathExists } from '../utils/fs.js';
 import { HOME } from '../utils/paths.js';
+import { IncompleteRemovalError, addFailure, addResult } from '../utils/removal.js';
 import { BaseScanner } from './base-scanner.js';
 
 // Command Line Tools ship xcrun without simctl, so xcrun alone does not mean the cleanup can run. Without a
@@ -36,6 +37,7 @@ export class IosSimulatorsScanner extends BaseScanner {
             category: this.category,
             risk: 'safe',
             description: 'xcrun simctl delete unavailable; frees at most this size',
+            atMost: true,
           });
         }
       }
@@ -76,8 +78,7 @@ export class IosSimulatorsScanner extends BaseScanner {
   }
 
   override async clean(results: ScanResult[], dryRun = false): Promise<CleanResult> {
-    let freed = 0;
-    const errors: string[] = [];
+    const result: CleanResult = { freed: 0, errors: [] };
 
     for (const r of results) {
       if (r.path === 'xcrun:simctl:unavailable') {
@@ -86,17 +87,16 @@ export class IosSimulatorsScanner extends BaseScanner {
             timeout: 60_000,
           });
           if (code !== 0) {
-            errors.push(`simctl delete unavailable: ${stderr.trim()}`);
+            const failure = new IncompleteRemovalError(stderr.trim());
+            addFailure(result, 'simctl delete unavailable', failure);
             continue;
           }
         }
-        freed += r.size;
+        result.freed += r.size;
       } else {
-        const res = await super.clean([r], dryRun);
-        freed += res.freed;
-        errors.push(...res.errors);
+        addResult(result, await super.clean([r], dryRun));
       }
     }
-    return { freed, errors };
+    return result;
   }
 }

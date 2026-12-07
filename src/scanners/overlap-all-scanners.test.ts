@@ -112,7 +112,12 @@ const REVERSIBLE_IN_THIS_WORLD = [
 
 async function scanAll() {
   fs.mkdirSync(HOME, { recursive: true });
-  const results: Array<{ scanner: string; path: string; irreversible: boolean }> = [];
+  const results: Array<{
+    scanner: string;
+    path: string;
+    irreversible: boolean;
+    cleanable: boolean;
+  }> = [];
   for (const scanner of getAllScanners()) {
     // The temp dir holds this HOME, so trusting it, as macOS does a /var/folders one, would nest every item in it.
     if (scanner instanceof TempFilesScanner) scanner.trustedTempRoot = /(?!)/;
@@ -121,6 +126,7 @@ async function scanAll() {
         scanner: scanner.category,
         path: r.path,
         irreversible: r.irreversible === true,
+        cleanable: r.cleanable !== false,
       });
     }
   }
@@ -154,6 +160,18 @@ describe('every scanner together', () => {
   it('has every scanner that offers something decided as irreversible or reversible', async () => {
     const offered = [...new Set((await scanAll()).map((e) => e.scanner))].sort();
     expect(offered).toEqual([...IRREVERSIBLE_IN_THIS_WORLD, ...REVERSIBLE_IN_THIS_WORLD].sort());
+  });
+
+  it('offers the uv cache to no scanner that could delete it or anything holding it', async () => {
+    const uv = ['.cache/uv', 'Library/Caches/uv'].map((rel) => path.join(HOME, rel));
+    const within = (dir: string, target: string) => target === dir || target.startsWith(`${dir}/`);
+
+    const touching = (await scanAll())
+      .filter((e) => uv.some((dir) => within(dir, e.path) || within(e.path, dir)))
+      .map((e) => `${e.scanner}:${path.relative(HOME, e.path)}:${e.cleanable}`)
+      .sort();
+
+    expect(touching).toEqual(['dev-cache:.cache/uv:false', 'dev-cache:Library/Caches/uv:false']);
   });
 
   it('never offers the same path twice, nor a path inside another scanner target', async () => {

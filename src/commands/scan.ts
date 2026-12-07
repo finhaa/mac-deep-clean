@@ -2,7 +2,15 @@ import chalk from 'chalk';
 import Table from 'cli-table3';
 import { runScanners } from '../runner.js';
 import { getAllScanners } from '../scanners/index.js';
-import { colorRisk, colorSize, formatBytes, stripControl, truncate } from '../utils/format.js';
+import {
+  anyAtMost,
+  colorRisk,
+  colorSize,
+  formatBytes,
+  markAtMost,
+  stripControl,
+  truncate,
+} from '../utils/format.js';
 import { hasContent, partitionCleanable } from '../utils/partition.js';
 import { flushWarnings } from '../utils/warnings.js';
 
@@ -37,14 +45,14 @@ export async function scanCommand(
 
   const table = new Table({
     head: [chalk.bold('Category'), chalk.bold('Size'), chalk.bold('Risk'), chalk.bold('Items')],
-    colWidths: [38, 14, 12, 8],
+    colWidths: [38, 15, 12, 8],
     style: { head: [], border: ['grey'] },
   });
 
   for (const r of sorted) {
     table.push([
       truncate(r.name, 36),
-      colorSize(r.totalSize),
+      markAtMost(r.totalSize, anyAtMost(r.results), colorSize),
       colorRisk(r.risk),
       String(r.results.length),
     ]);
@@ -52,14 +60,17 @@ export async function scanCommand(
   console.log(table.toString());
 
   const total = reports.reduce((s, r) => s + r.totalSize, 0);
-  console.log(`\n${chalk.bold('Total cleanable:')} ${chalk.bold(colorSize(total))}`);
+  const atMost = anyAtMost(reports.flatMap((r) => r.results));
+  console.log(
+    `\n${chalk.bold('Total cleanable:')} ${chalk.bold(markAtMost(total, atMost, colorSize))}`,
+  );
 
   for (const r of sorted) {
     if (!hasContent(r.results)) continue;
     console.log(`\n${chalk.bold(r.name)} ${chalk.grey(`(${r.category})`)}`);
     for (const item of r.results.slice(0, 8)) {
       console.log(
-        `  ${chalk.grey('├─')} ${truncate(item.label, 50).padEnd(52)} ${colorSize(item.size)}`,
+        `  ${chalk.grey('├─')} ${truncate(item.label, 50).padEnd(52)} ${markAtMost(item.size, item.atMost, colorSize)}`,
       );
     }
     if (r.results.length > 8) {
@@ -96,5 +107,5 @@ export async function scanCommand(
       `\nRun ${chalk.cyan('mac-deep-clean clean')} to interactively select what to remove.`,
     ),
   );
-  console.log(chalk.grey(`Estimated: ${formatBytes(total)}\n`));
+  console.log(chalk.grey(`Estimated: ${markAtMost(total, atMost)}\n`));
 }

@@ -26,6 +26,7 @@ import { checkbox, confirm } from '@inquirer/prompts';
 import { getAllScanners } from '../scanners/index.js';
 import { setTerminal } from '../testing/terminal.js';
 import type { Risk, ScanResult } from '../types.js';
+import { addAppManagementWarning } from '../utils/warnings.js';
 import { cleanCommand } from './clean.js';
 
 function item(category: string, risk: Risk, label = `${category}-item`): ScanResult {
@@ -637,5 +638,30 @@ describe('cleanCommand when a removal fails part way', () => {
     vi.mocked(getAllScanners).mockReturnValue([safe, moderate] as never);
     await cleanCommand({ yes: true, risky: true });
     expect(logged()).toContain('Done. 3 item(s) not fully removed (some files may be gone)');
+  });
+});
+
+describe('cleanCommand warnings raised while removing', () => {
+  const logged = () =>
+    vi
+      .mocked(console.log)
+      .mock.calls.map((c) => c.join(' '))
+      .join('\n');
+
+  it('prints the App Management hint after the removal, once', async () => {
+    safe.clean.mockImplementation(async () => {
+      addAppManagementWarning('/tmp/mdc-wiring/Stuck.app/Contents');
+      return { freed: 0, incomplete: 1, errors: ['/tmp/mdc-wiring/Stuck.app: EACCES'] } as never;
+    });
+    await cleanCommand({ yes: true });
+    const out = logged();
+    expect(out.split('App Management').length - 1).toBeGreaterThanOrEqual(1);
+    expect(out.indexOf('App Management')).toBeGreaterThan(out.indexOf('Done.'));
+    expect(out).toContain('Stuck.app');
+  });
+
+  it('prints nothing extra when the removal raised no warning', async () => {
+    await cleanCommand({ yes: true });
+    expect(logged()).not.toContain('Warnings:');
   });
 });

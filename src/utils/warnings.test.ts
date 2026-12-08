@@ -7,7 +7,12 @@ const HOME = vi.hoisted(() => {
   return '/Users/testuser';
 });
 
-import { addPermissionWarning, flushWarnings, hasWarnings } from './warnings.js';
+import {
+  addAppManagementWarning,
+  addPermissionWarning,
+  flushWarnings,
+  hasWarnings,
+} from './warnings.js';
 
 const MB = 1024 * 1024;
 const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
@@ -127,5 +132,55 @@ describe('permission warnings', () => {
     addPermissionWarning('/Volumes/disk/x', 500 * MB);
     flushWarnings();
     expect(flushWarnings()).toEqual([]);
+  });
+});
+
+describe('App Management warnings', () => {
+  const bundle = '/Volumes/disk/cache/Some.app';
+
+  it('name the bundle and point to the App Management setting, with no size threshold', () => {
+    addAppManagementWarning(`${bundle}/Contents/MacOS`);
+    const [message] = flushWarnings();
+    expect(message).toContain('1 .app bundle(s)');
+    expect(message).toContain(bundle);
+    expect(message).not.toContain('Contents');
+    expect(message).toContain('Privacy & Security → App Management');
+  });
+
+  it('name the outermost bundle when one sits inside another', () => {
+    addAppManagementWarning(`${bundle}/Contents/Helpers/Inner.app/Contents`);
+    const [message] = flushWarnings();
+    expect(message).toContain(bundle);
+    expect(message).not.toContain('Inner');
+  });
+
+  it('count a bundle once however many of its paths failed', () => {
+    addAppManagementWarning(`${bundle}/Contents`);
+    addAppManagementWarning(`${bundle}/Resources`);
+    addAppManagementWarning(bundle);
+    const [message] = flushWarnings();
+    expect(message).toContain('1 .app bundle(s)');
+    expect(message?.split(bundle)).toHaveLength(2);
+  });
+
+  it('ignore a path that is in no bundle', () => {
+    for (const p of ['/Volumes/disk/x', '/Volumes/disk/my.application/y', '/Volumes/disk/.app/y']) {
+      addAppManagementWarning(p);
+    }
+    expect(hasWarnings()).toBe(false);
+  });
+
+  it('match the extension whatever its case', () => {
+    addAppManagementWarning('/Volumes/disk/Shout.APP/Contents');
+    expect(flushWarnings()[0]).toContain('/Volumes/disk/Shout.APP');
+  });
+
+  it('come before the Full Disk Access warning and stand beside it', () => {
+    addPermissionWarning(path.join(HOME, 'Library/Mail'), 150 * MB);
+    addAppManagementWarning(`${bundle}/Contents`);
+    const messages = flushWarnings();
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toContain('App Management');
+    expect(messages[1]).toContain('Full Disk Access');
   });
 });

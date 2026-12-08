@@ -16,7 +16,7 @@ import {
 import { hasContent, partitionCleanable } from '../utils/partition.js';
 import { addResult, removalSummary } from '../utils/removal.js';
 import { NO_TERMINAL, autoSelect, interactive, pickHint } from '../utils/selection.js';
-import { flushWarnings } from '../utils/warnings.js';
+import { printWarnings } from '../utils/warnings.js';
 
 export async function cleanCommand(options: CleanOptions = {}): Promise<void> {
   if (!interactive() && !options.yes && !options.dryRun) {
@@ -54,11 +54,7 @@ export async function cleanCommand(options: CleanOptions = {}): Promise<void> {
       report.totalSize = report.results.reduce((s, i) => s + i.size, 0);
     }
   }
-  const warnings = flushWarnings();
-  if (warnings.length > 0) {
-    console.log(chalk.yellow('\nWarnings:'));
-    for (const w of warnings) console.log(`  ${chalk.yellow('⚠')} ${w}`);
-  }
+  printWarnings();
   if (infoItems.length > 0) {
     const infoTotal = infoItems.reduce((s, i) => s + i.size, 0);
     console.log(`\n${chalk.grey(`ℹ Not cleanable by this tool — ${formatBytes(infoTotal)}:`)}`);
@@ -185,6 +181,7 @@ async function executeCleanup(selected: ScanResult[], dryRun: boolean): Promise<
     for (const e of errors.slice(0, 20)) console.log(`  ${chalk.yellow('⚠')} ${stripControl(e)}`);
     if (errors.length > 20) console.log(chalk.grey(`  … and ${errors.length - 20} more`));
   }
+  printWarnings();
   console.log();
 }
 

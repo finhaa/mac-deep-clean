@@ -1,8 +1,9 @@
 import path from 'node:path';
+import chalk from 'chalk';
 import { stripControl, tildify } from './format.js';
 import { HOMES, isInside } from './paths.js';
 
-type WarningKind = 'fda' | 'sudo' | 'other';
+type WarningKind = 'fda' | 'sudo' | 'appmgmt' | 'other';
 
 interface PermissionWarning {
   kind: WarningKind;
@@ -16,6 +17,16 @@ const NOISE_THRESHOLD_BYTES = 100 * 1024 * 1024;
 
 export function addPermissionWarning(target: string, partialBytes = 0): void {
   warnings.push({ kind: inferKind(target), path: target, partialBytes });
+}
+
+// macOS App Management refuses changes inside an .app bundle to a process that lacks the permission,
+// even to the owner, so the failed path says nothing but the bundle it sits in. A path outside any bundle
+// is no case for it. The outermost bundle is the protected one.
+export function addAppManagementWarning(failedPath: string): void {
+  const parts = path.resolve(failedPath).split(path.sep);
+  const at = parts.findIndex((part) => /.\.app$/i.test(part));
+  if (at < 0) return;
+  warnings.push({ kind: 'appmgmt', path: parts.slice(0, at + 1).join(path.sep), partialBytes: 0 });
 }
 
 const SYSTEM_ROOTS = ['/Library', '/private', '/System', '/usr'];
@@ -42,8 +53,15 @@ export function flushWarnings(): string[] {
   const fda = normalized.filter((w) => w.kind === 'fda');
   const sudo = normalized.filter((w) => w.kind === 'sudo');
   const other = normalized.filter((w) => w.kind === 'other');
+  const appMgmt = normalized.filter((w) => w.kind === 'appmgmt');
 
   const out: string[] = [];
+
+  if (appMgmt.length > 0) {
+    out.push(
+      `${new Set(appMgmt.map((w) => w.path)).size} .app bundle(s) could not be fully removed; macOS App Management may be blocking it:\n    ${sampleLines(appMgmt)}\n    Fix: System Settings → Privacy & Security → App Management\n    → add ${terminalName()} and restart it.`,
+    );
+  }
 
   if (fda.length > 0 && sumBytes(fda) >= NOISE_THRESHOLD_BYTES) {
     out.push(
@@ -63,6 +81,14 @@ export function flushWarnings(): string[] {
   }
 
   return out;
+}
+
+// Warnings gather while scanning and again while removing, so a command prints them after each phase.
+export function printWarnings(): void {
+  const list = flushWarnings();
+  if (list.length === 0) return;
+  console.log(chalk.yellow('\nWarnings:'));
+  for (const w of list) console.log(`  ${chalk.yellow('⚠')} ${w}`);
 }
 
 export function hasWarnings(): boolean {

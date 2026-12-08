@@ -4,7 +4,7 @@ import type { CleanResult } from '../types.js';
 import { run, shellQuote } from './exec.js';
 import { assertSafeToDelete } from './paths.js';
 import { IncompleteRemovalError, addFailure } from './removal.js';
-import { addPermissionWarning } from './warnings.js';
+import { addAppManagementWarning, addPermissionWarning } from './warnings.js';
 
 const SIZE_TIMEOUT_MS = 30_000;
 
@@ -153,7 +153,10 @@ async function removeResolved(real: string): Promise<void> {
   try {
     await fs.rm(real, { recursive: true, force: true });
   } catch (err) {
-    if (!(await isDirectory(real))) throw err;
+    if (!(await isDirectory(real))) {
+      hintAppManagement(err, real);
+      throw err;
+    }
     const code = (err as NodeJS.ErrnoException).code;
     if (code !== 'EACCES' && code !== 'EPERM')
       throw new IncompleteRemovalError((err as Error).message);
@@ -161,9 +164,17 @@ async function removeResolved(real: string): Promise<void> {
       await grantOwnerAccess(real);
       await fs.rm(real, { recursive: true, force: true });
     } catch (retry) {
+      hintAppManagement(retry, real);
       throw new IncompleteRemovalError((retry as Error).message);
     }
   }
+}
+
+// A refused remove inside an .app bundle is App Management's doing when the owner could not even change the
+// mode; the error names the entry that failed, the target is the fallback when it does not.
+function hintAppManagement(err: unknown, target: string): void {
+  const { code, path: failed } = err as NodeJS.ErrnoException;
+  if (code === 'EACCES' || code === 'EPERM') addAppManagementWarning(failed ?? target);
 }
 
 // A folder of ours without the owner write bit (a cached .app bundle, say) keeps its children: give the

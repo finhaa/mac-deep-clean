@@ -16,6 +16,7 @@ import {
   sizeExcluding,
 } from './fs.js';
 import { IncompleteRemovalError } from './removal.js';
+import { flushWarnings } from './warnings.js';
 
 let root: string;
 
@@ -491,6 +492,134 @@ describe.skipIf(process.getuid?.() === 0)(
       }) as never);
       await safeRemove(top);
       expect(await pathExists(top)).toBe(false);
+    });
+
+    describe('when macOS App Management could be the reason', () => {
+      let refused: string[];
+
+      beforeEach(() => {
+        flushWarnings();
+        refused = [];
+      });
+
+      // refuseChmodOn replaces the list of the spy before it, so every bundle's paths go in together
+      async function stuckBundle(parent: string): Promise<string> {
+        const bundle = path.join(parent, 'Stuck.app');
+        const contents = await folder(path.join(bundle, 'Contents'), 0o555);
+        await fsp.chmod(bundle, 0o555);
+        refused.push(contents, bundle);
+        refuseChmodOn(...refused);
+        return bundle;
+      }
+
+      it('points to App Management when the owner-bit retry fails inside an .app bundle', async () => {
+        const cache = path.join(base, 'cache');
+        const bundle = await stuckBundle(path.join(cache, 'bc'));
+        await expect(safeRemove(cache)).rejects.toThrow(IncompleteRemovalError);
+        const [message] = flushWarnings();
+        expect(message).toContain('App Management');
+        expect(message).toContain('Privacy & Security');
+        expect(message?.split('\n')[1]).toBe(`    ${bundle}`);
+        expect(message).not.toContain('Contents');
+      });
+
+      it('gives one warning that names every stuck bundle clearDir meets', async () => {
+        const cache = path.join(base, 'cache');
+        const first = await stuckBundle(path.join(cache, 'one'));
+        const second = await stuckBundle(path.join(cache, 'two'));
+        const { errors } = await clearDir(cache);
+        expect(errors).toHaveLength(2);
+        const messages = flushWarnings();
+        expect(messages).toHaveLength(1);
+        expect(messages[0]).toContain(first);
+        expect(messages[0]).toContain(second);
+      });
+
+      it('points to it when the target is the .app bundle itself', async () => {
+        const bundle = await stuckBundle(path.join(base, 'apps'));
+        await expect(safeRemove(bundle)).rejects.toThrow(IncompleteRemovalError);
+        expect(flushWarnings()[0]).toContain('App Management');
+      });
+
+      it('points to it when a file inside an .app bundle cannot be removed', async () => {
+        const file = path.join(base, 'Plain.app', 'Contents', 'Info.plist');
+        await fsp.mkdir(path.dirname(file), { recursive: true });
+        await fsp.writeFile(file, 'x');
+        vi.spyOn(fsp, 'rm').mockRejectedValue(
+          Object.assign(new Error(`EPERM: operation not permitted, unlink '${file}'`), {
+            code: 'EPERM',
+            path: file,
+          }),
+        );
+        await expect(safeRemove(file)).rejects.toThrow(/EPERM/);
+        expect(flushWarnings()[0]).toContain(path.join(base, 'Plain.app'));
+      });
+
+      it('stays quiet for a folder outside any .app bundle', async () => {
+        const top = await folder(path.join(base, 'plain', 'top'), 0o555);
+        refuseChmodOn(top);
+        await expect(safeRemove(top)).rejects.toThrow(IncompleteRemovalError);
+        expect(flushWarnings()).toEqual([]);
+      });
+
+      it('stays quiet for a name that only looks like .app', async () => {
+        const top = await folder(path.join(base, 'my.application', 'top'), 0o555);
+        refuseChmodOn(top);
+        await expect(safeRemove(top)).rejects.toThrow(IncompleteRemovalError);
+        expect(flushWarnings()).toEqual([]);
+      });
+
+      it('stays quiet when the failure is not a permission error', async () => {
+        const bundle = await folder(path.join(base, 'Busy.app'), 0o555);
+        vi.spyOn(fsp, 'rm').mockRejectedValue(
+          Object.assign(new Error(`EBUSY: resource busy, rmdir '${bundle}'`), {
+            code: 'EBUSY',
+            path: bundle,
+          }),
+        );
+        await expect(safeRemove(bundle)).rejects.toThrow(/EBUSY/);
+        expect(flushWarnings()).toEqual([]);
+      });
+
+      it.each(['EBUSY', 'ENOENT'])(
+        'stays quiet when a file inside an .app bundle fails with %s',
+        async (code) => {
+          const file = path.join(base, 'Busy.app', 'Contents', 'Info.plist');
+          await fsp.mkdir(path.dirname(file), { recursive: true });
+          await fsp.writeFile(file, 'x');
+          vi.spyOn(fsp, 'rm').mockRejectedValue(
+            Object.assign(new Error(`${code}: failed, unlink '${file}'`), {
+              code,
+              path: file,
+            }),
+          );
+          await expect(safeRemove(file)).rejects.toThrow(code);
+          expect(flushWarnings()).toEqual([]);
+        },
+      );
+
+      it('stays quiet when the second remove inside an .app bundle fails for another reason', async () => {
+        const bundle = await folder(path.join(base, 'Busy.app', 'Contents'), 0o555);
+        vi.spyOn(fsp, 'rm')
+          .mockRejectedValueOnce(rejectedWith('EACCES', 'first failure'))
+          .mockRejectedValueOnce(rejectedWith('EBUSY', 'resource busy'));
+        await expect(safeRemove(path.dirname(bundle))).rejects.toThrow(IncompleteRemovalError);
+        expect(flushWarnings()).toEqual([]);
+      });
+
+      it('names the target when the refusal does not name a path', async () => {
+        const bundle = await folder(path.join(base, 'Nameless.app', 'Contents'), 0o555);
+        const target = path.dirname(bundle);
+        vi.spyOn(fsp, 'rm').mockRejectedValue(rejectedWith('EACCES', 'permission denied'));
+        await expect(safeRemove(target)).rejects.toThrow(IncompleteRemovalError);
+        expect(flushWarnings()[0]).toContain(target);
+      });
+
+      it('stays quiet when the remove works after the retry', async () => {
+        const bundle = await folder(path.join(base, 'Fine.app', 'Contents'), 0o555);
+        await safeRemove(path.dirname(bundle));
+        expect(flushWarnings()).toEqual([]);
+      });
     });
   },
 );

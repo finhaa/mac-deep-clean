@@ -50,6 +50,7 @@ import { checkbox, confirm } from '@inquirer/prompts';
 import { setTerminal } from '../testing/terminal.js';
 import type { ScanResult } from '../types.js';
 import { truncate } from '../utils/format.js';
+import { addAppManagementWarning } from '../utils/warnings.js';
 import { purgeCommand } from './purge.js';
 
 const art = (p: string): ScanResult => ({
@@ -119,6 +120,21 @@ describe('purgeCommand --yes', () => {
     } finally {
       await fsp.rm(dir, { recursive: true, force: true });
     }
+  });
+
+  it('prints the warnings a removal raised, after the removal', async () => {
+    rm().mockImplementationOnce(async () => {
+      addAppManagementWarning('/tmp/mdc-wiring/app/Stuck.app/Contents');
+      throw new Error('EACCES: permission denied');
+    });
+    await purgeCommand({ yes: true });
+    const printed = vi
+      .mocked(console.log)
+      .mock.calls.map((c) => c.join(' '))
+      .join('\n');
+    expect(printed).toContain('1 warning(s)');
+    expect(printed).toContain('App Management');
+    expect(printed.indexOf('App Management')).toBeGreaterThan(printed.indexOf('1 warning(s)'));
   });
 
   it('deletes nothing when the scan finds nothing', async () => {

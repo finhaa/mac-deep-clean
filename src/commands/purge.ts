@@ -13,6 +13,7 @@ import { isDirectory, resolveDeletionTarget, safeRemove } from '../utils/fs.js';
 import { expandHome } from '../utils/paths.js';
 import { addFailure, removalSummary } from '../utils/removal.js';
 import { NO_TERMINAL, interactive, pickHint } from '../utils/selection.js';
+import { printWarnings } from '../utils/warnings.js';
 
 interface PurgeOptions {
   dryRun?: boolean;
@@ -149,5 +150,6 @@ async function deleteAll(results: ScanResult[], dryRun: boolean): Promise<void> 
     console.log(chalk.yellow(`\n${errors.length} warning(s):`));
     for (const e of errors.slice(0, 20)) console.log(`  ${chalk.yellow('⚠')} ${stripControl(e)}`);
   }
+  printWarnings();
   console.log();
 }

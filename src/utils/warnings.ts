@@ -1,4 +1,5 @@
 import path from 'node:path';
+import chalk from 'chalk';
 import { stripControl, tildify } from './format.js';
 import { HOMES, isInside } from './paths.js';
 
@@ -80,6 +81,14 @@ export function flushWarnings(): string[] {
   }
 
   return out;
+}
+
+// Warnings gather while scanning and again while removing, so a command prints them after each phase.
+export function printWarnings(): void {
+  const list = flushWarnings();
+  if (list.length === 0) return;
+  console.log(chalk.yellow('\nWarnings:'));
+  for (const w of list) console.log(`  ${chalk.yellow('⚠')} ${w}`);
 }
 
 export function hasWarnings(): boolean {

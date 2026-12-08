@@ -184,7 +184,7 @@ sizes should match `sudo du` reports.
 macOS App Management stops a process from changing files inside an `.app` bundle
 unless it has been allowed to, even when you own them. A cache folder that holds
 a cached bundle (for example `~/Library/Caches/dotslash/.../React Native DevTools.app`)
-can therefore stay half removed, and `clean` ends with a warning that names the bundle.
+can therefore stay half removed, and `clean` and `purge` end with a warning that names the bundle.
 Grant the terminal that runs the command **System Settings → Privacy & Security →
 App Management**, restart it and run `clean` again.
 

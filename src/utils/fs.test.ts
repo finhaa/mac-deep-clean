@@ -519,7 +519,7 @@ describe.skipIf(process.getuid?.() === 0)(
         const [message] = flushWarnings();
         expect(message).toContain('App Management');
         expect(message).toContain('Privacy & Security');
-        expect(message).toContain(bundle);
+        expect(message.split('\n')[1]).toBe(`    ${bundle}`);
         expect(message).not.toContain('Contents');
       });
 
@@ -579,6 +579,40 @@ describe.skipIf(process.getuid?.() === 0)(
         );
         await expect(safeRemove(bundle)).rejects.toThrow(/EBUSY/);
         expect(flushWarnings()).toEqual([]);
+      });
+
+      it.each(['EBUSY', 'ENOENT'])(
+        'stays quiet when a file inside an .app bundle fails with %s',
+        async (code) => {
+          const file = path.join(base, 'Busy.app', 'Contents', 'Info.plist');
+          await fsp.mkdir(path.dirname(file), { recursive: true });
+          await fsp.writeFile(file, 'x');
+          vi.spyOn(fsp, 'rm').mockRejectedValue(
+            Object.assign(new Error(`${code}: failed, unlink '${file}'`), {
+              code,
+              path: file,
+            }),
+          );
+          await expect(safeRemove(file)).rejects.toThrow(code);
+          expect(flushWarnings()).toEqual([]);
+        },
+      );
+
+      it('stays quiet when the second remove inside an .app bundle fails for another reason', async () => {
+        const bundle = await folder(path.join(base, 'Busy.app', 'Contents'), 0o555);
+        vi.spyOn(fsp, 'rm')
+          .mockRejectedValueOnce(rejectedWith('EACCES', 'first failure'))
+          .mockRejectedValueOnce(rejectedWith('EBUSY', 'resource busy'));
+        await expect(safeRemove(path.dirname(bundle))).rejects.toThrow(IncompleteRemovalError);
+        expect(flushWarnings()).toEqual([]);
+      });
+
+      it('names the target when the refusal does not name a path', async () => {
+        const bundle = await folder(path.join(base, 'Nameless.app', 'Contents'), 0o555);
+        const target = path.dirname(bundle);
+        vi.spyOn(fsp, 'rm').mockRejectedValue(rejectedWith('EACCES', 'permission denied'));
+        await expect(safeRemove(target)).rejects.toThrow(IncompleteRemovalError);
+        expect(flushWarnings()[0]).toContain(target);
       });
 
       it('stays quiet when the remove works after the retry', async () => {

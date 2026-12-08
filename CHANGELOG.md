@@ -62,7 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When a removal inside an `.app` bundle is refused (macOS App Management blocks it even for the
   owner, so the owner-bit retry cannot help), `clean` now adds a warning that names the bundle and
   points to System Settings → Privacy & Security → App Management for your terminal. Refusals
-  outside a bundle and errors other than `EACCES`/`EPERM` get no such hint.
+  outside a bundle and errors other than `EACCES`/`EPERM` get no such hint. `clean` and `purge`
+  print the warnings raised while removing, after the removal summary; `clean` used to print
+  warnings only before it removed anything, and `purge` never printed them.
 - Paths are judged as the kernel resolves them, not as they are spelled. A deletion target that
   is not a symlink is checked under its real path, so `~/.ẞh` (capital sharp s, which the default
   volume reads as `ss`) can no longer delete `~/.ssh`, and the case fold now maps that letter to

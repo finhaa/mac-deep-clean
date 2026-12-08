@@ -12,7 +12,7 @@ import {
   truncate,
 } from '../utils/format.js';
 import { hasContent, partitionCleanable } from '../utils/partition.js';
-import { flushWarnings } from '../utils/warnings.js';
+import { printWarnings } from '../utils/warnings.js';
 
 export async function scanCommand(
   options: { category?: string; deep?: boolean } = {},
@@ -96,11 +96,7 @@ export async function scanCommand(
       console.log(`  ${chalk.yellow('⚠')} ${r.name}: ${stripControl(r.error ?? '')}`);
   }
 
-  const warnings = flushWarnings();
-  if (warnings.length > 0) {
-    console.log(chalk.yellow('\nWarnings:'));
-    for (const w of warnings) console.log(`  ${chalk.yellow('⚠')} ${w}`);
-  }
+  printWarnings();
 
   console.log(
     chalk.grey(

@@ -19,9 +19,11 @@ import { MusicCreationScanner } from './music-creation.js';
 import { ProjectArtifactsScanner } from './project-artifacts.js';
 import { SavedAppStateScanner } from './saved-app-state.js';
 import { ScreenRecordingScanner } from './screen-recording.js';
+import { ServiceLogsScanner } from './service-logs.js';
 import { SpotifyScanner } from './spotify.js';
 import { SystemCacheScanner } from './system-cache.js';
 import { TempFilesScanner } from './temp-files.js';
+import { TestDatabasesScanner } from './test-databases.js';
 import { TimeMachineScanner } from './time-machine.js';
 import { TrashScanner } from './trash.js';
 import { UserCacheScanner } from './user-cache.js';
@@ -34,6 +36,7 @@ export function getAllScanners(): BaseScanner[] {
     new ContainersScanner(),
     new ScreenRecordingScanner(),
     new DockerScanner(),
+    new TestDatabasesScanner(),
     new AndroidScanner(),
     new IosSimulatorsScanner(),
     new IosBackupsScanner(),
@@ -52,6 +55,7 @@ export function getAllScanners(): BaseScanner[] {
     new TrashScanner(),
     new LaunchAgentsScanner(),
     new LogsScanner(),
+    new ServiceLogsScanner(),
     new UserCacheScanner(),
     new SystemCacheScanner(),
     new ProjectArtifactsScanner(),

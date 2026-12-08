@@ -48,6 +48,7 @@ vi.mock('../utils/fs.js', async (importOriginal) => ({
   pathExists: vi.fn(async () => true),
   isDirectory: vi.fn(async () => true),
   canWriteDir: vi.fn(async () => true),
+  canWriteFile: vi.fn(async () => true),
   ownerUid: vi.fn(async () => process.getuid?.()),
   canRemoveTree: vi.fn(async () => true),
   listDir: vi.fn(async () => NAMES),
@@ -60,6 +61,7 @@ vi.mock('../utils/exec.js', () => ({
   commandExists: vi.fn(async () => false),
   run: vi.fn(async () => ({ stdout: '', stderr: '', code: 1 })),
   asInvokingUser: (cmd: string) => cmd,
+  shellQuote: (value: string) => `'${value}'`,
 }));
 
 import { getAllScanners } from './index.js';
@@ -74,7 +76,9 @@ const EMPTY_IN_THIS_WORLD = [
   'homebrew',
   'launch-agents',
   'project-artifacts',
+  'service-logs',
   'temp-files',
+  'test-databases',
   'time-machine',
 ];
 

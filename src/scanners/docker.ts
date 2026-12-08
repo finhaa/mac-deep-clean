@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { CleanResult, ScanResult } from '../types.js';
-import { commandExists, run } from '../utils/exec.js';
+import { commandExists, run, shellQuote } from '../utils/exec.js';
 import { getSize, pathExists } from '../utils/fs.js';
 import { HOME } from '../utils/paths.js';
 import { IncompleteRemovalError, addFailure } from '../utils/removal.js';
@@ -14,6 +14,10 @@ const SIZE_MULTIPLIERS: Record<string, number> = {
   TB: 1024 ** 4,
 };
 
+function toBytes(value: string, unit: string): number {
+  return Number.parseFloat(value) * (SIZE_MULTIPLIERS[unit.toUpperCase()] ?? 0);
+}
+
 // Volumes are skipped: the prune below never removes them, so they are not reclaimable here.
 export function reclaimableBytes(dfOutput: string): number {
   let total = 0;
@@ -21,15 +25,49 @@ export function reclaimableBytes(dfOutput: string): number {
     if (/^Local Volumes/i.test(line)) continue;
     const match = line.match(/(\d+(?:\.\d+)?)\s*(B|KB|MB|GB|TB)(?:\s*\(\d+%\))?\s*$/i);
     if (!match) continue;
-    total += Number.parseFloat(match[1]!) * (SIZE_MULTIPLIERS[match[2]!.toUpperCase()] ?? 0);
+    total += toBytes(match[1]!, match[2]!);
   }
   return Math.round(total);
+}
+
+const VOLUME_PREFIX = 'docker:volume:';
+
+const ANONYMOUS_LABEL = 'com.docker.volume.anonymous=';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Unused anonymous volumes in `docker system df -v --format json` output: no label but the anonymous one,
+ * no container linked. Anything that does not have that exact shape is left out, never guessed at.
+ */
+export function unusedAnonymousVolumes(dfJson: string): Array<{ name: string; size: number }> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(dfJson);
+  } catch {
+    return [];
+  }
+  const volumes = isRecord(parsed) ? parsed.Volumes : undefined;
+  if (!Array.isArray(volumes)) return [];
+  return volumes.flatMap((v: unknown) => {
+    if (!isRecord(v)) return [];
+    const { Name, Links, Size, Labels } = v;
+    if (typeof Name !== 'string' || !Name || typeof Size !== 'string') return [];
+    if (Labels !== ANONYMOUS_LABEL || (Links !== 0 && Links !== '0')) return [];
+    const size = Size.match(/^(\d+(?:\.\d+)?)\s*(B|KB|MB|GB|TB)$/i);
+    if (!size) return [];
+    const bytes = Math.round(toBytes(size[1]!, size[2]!));
+    return bytes > 0 ? [{ name: Name, size: bytes }] : [];
+  });
 }
 
 export class DockerScanner extends BaseScanner {
   readonly name = 'Docker';
   readonly category = 'docker';
-  readonly description = 'Docker unused images, stopped containers, build cache (volumes are kept)';
+  readonly description =
+    'Docker unused images, stopped containers, build cache; unused anonymous volumes, picked by hand (named volumes are kept)';
   readonly risk = 'risky' as const;
 
   async scan(): Promise<ScanResult[]> {
@@ -51,7 +89,25 @@ export class DockerScanner extends BaseScanner {
           risk: this.risk,
           irreversible: true,
           description:
-            'docker system prune -a -f — unused images, stopped containers, build cache. Volumes (databases) are kept.',
+            'docker system prune -a -f — unused images, stopped containers, build cache. The prune never touches volumes.',
+        });
+      }
+    }
+
+    const volumes =
+      code === 0 ? await run('docker system df -v --format json', { timeout: 30_000 }) : undefined;
+    if (volumes?.code === 0) {
+      for (const v of unusedAnonymousVolumes(volumes.stdout)) {
+        results.push({
+          path: `${VOLUME_PREFIX}${v.name}`,
+          size: v.size,
+          label: `Unused anonymous volume ${v.name.slice(0, 12)}`,
+          category: this.category,
+          risk: this.risk,
+          irreversible: true,
+          byHand: true,
+          atMost: true,
+          description: `docker volume rm ${v.name} — left by a removed container; may hold its data (a database without a named volume)`,
         });
       }
     }
@@ -87,6 +143,18 @@ export class DockerScanner extends BaseScanner {
           });
           if (code !== 0) {
             addFailure(result, 'docker prune', new IncompleteRemovalError(stderr));
+            continue;
+          }
+        }
+        result.freed += r.size;
+      } else if (r.path.startsWith(VOLUME_PREFIX)) {
+        const name = r.path.slice(VOLUME_PREFIX.length);
+        if (!dryRun) {
+          const { code, stderr } = await run(`docker volume rm ${shellQuote(name)}`, {
+            timeout: 30_000,
+          });
+          if (code !== 0) {
+            addFailure(result, r.path, new Error(stderr.trim()));
             continue;
           }
         }

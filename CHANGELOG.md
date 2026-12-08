@@ -9,13 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Initial 27-scanner suite covering wallpaper cache, Electron app caches,
+- `service-logs` scanner: Homebrew service logs in `/opt/homebrew/var/log` of 10 MB or more,
+  emptied in place so a service holding the file open gives the space back. A file with a second hard
+  link is left alone, and a log swapped for a symlink after the scan is refused.
+- `test-databases` scanner: local Postgres databases named like test runs (`parse_test_x`,
+  `api_x_test`), dropped with `dropdb`, picked by hand only and offered only while nobody is connected
+  to them. `psql` and `dropdb` always talk to the local server: `PGHOST`, `PGPORT` and the other
+  connection variables are cleared and a password is never prompted for.
+- `docker` offers unused anonymous volumes one by one, picked by hand only (never by `--yes`, not even
+  with `--category docker`); named volumes stay kept.
+- Initial 29-scanner suite covering wallpaper cache, Electron app caches,
   containers, screen recording apps, Docker, Android SDK/AVDs,
   iOS simulators + Xcode DerivedData, iOS device backups, Time Machine
   snapshots, APFS snapshots, music creation libraries, browsers, dev
   caches, Homebrew, JetBrains IDEs, Spotify, Mail Downloads, Diagnostic
   Reports, Saved Application State, temp files, Trash, orphaned
-  LaunchAgents, logs, user caches, system caches, project build
+  LaunchAgents, logs, Homebrew service logs, local test databases, user caches, system caches, project build
   artifacts, and leaked `tmp_pack_*` git files.
 - `purge --exclude <path>` keeps the given dirs (and anything inside them) out of
   the purge, and `purge` never offers the `node_modules` of the running tool.
@@ -244,7 +253,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `PROTECTED_PATHS` prevents deletion of home, Documents, Desktop, Downloads,
   Pictures, Music, Movies, .ssh, .gnupg, and system directories.
 - `assertSafeToDelete` rejects `/` and any near-root path.
-- Docker cleanup uses `docker system prune -a -f` (never manual `rm`); volumes are kept.
+- Docker cleanup uses `docker system prune -a -f` and `docker volume rm` of listed anonymous
+  volumes (never manual `rm`); named volumes are kept.
 - iOS simulator cleanup uses `xcrun simctl delete unavailable`.
 - Time Machine and APFS snapshot deletion shell out to the official
   `tmutil` / `diskutil` commands with sudo.

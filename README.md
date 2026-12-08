@@ -179,6 +179,15 @@ grant Full Disk Access to the terminal running the command:
 After granting access the wallpaper cache, Electron state, and Containers
 sizes should match `sudo du` reports.
 
+### When `clean` cannot remove an `.app` bundle (App Management)
+
+macOS App Management stops a process from changing files inside an `.app` bundle
+unless it has been allowed to, even when you own them. A cache folder that holds
+a cached bundle (for example `~/Library/Caches/dotslash/.../React Native DevTools.app`)
+can therefore stay half removed, and `clean` ends with a warning that names the bundle.
+Grant the terminal that runs the command **System Settings → Privacy & Security →
+App Management**, restart it and run `clean` again.
+
 ### --deep mode (Electron apps)
 
 By default, the Electron scanner only reports _regenerable cache subdirs_

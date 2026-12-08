@@ -70,7 +70,8 @@ pick, and with neither they print one line, exit 1 and delete nothing. Ctrl+C at
   the moderate and risky ones except the irreversible items, and `--yes --category <name>` picks every item of
   that category, irreversible ones too. `.venv` and `venv` folders and the pre-commit caches are never picked
   by `--yes`, not even with `--category project-artifacts` or `--category dev-cache`, and neither are local
-  test databases, not even with `--category test-databases`. The pre-commit caches
+  test databases, nor unused anonymous Docker volumes, not even with `--category test-databases` or
+  `--category docker`. The pre-commit caches
   (`~/.cache/pre-commit` and `~/Library/Caches/pre-commit`) also hold pre-commit's `patch*` backups of unstaged
   changes.
 
@@ -83,8 +84,8 @@ category, as in `clean --category time-machine --yes`, which then picks every it
 - `ios-backups`: iOS device backups
 - `screen-recording`: screen recording app data
 - `music-creation`: GarageBand and Logic sound libraries
-- `docker`: the `docker system prune` and unused anonymous volumes
-- `test-databases`: local Postgres test databases (never picked by `--yes`)
+- `docker`: the `docker system prune`; its unused anonymous volumes are picked by hand only
+- `test-databases`: local Postgres test databases, offered only while nobody is connected to them (never picked by `--yes`)
 - `ios-simulators`: Xcode Archives (DerivedData and unavailable simulators are not irreversible)
 - `android`: Android virtual devices (the SDK and its caches are not)
 - `electron`: Electron app state folders, listed only with `--deep`
@@ -95,7 +96,8 @@ category, as in `clean --category time-machine --yes`, which then picks every it
 A size shown as `up to X` is an upper bound: deleting the item may give back less. It is used for the
 pnpm store and the Bun cache (their files can be linked or cloned into your projects), for
 `node_modules`, `.venv` and `venv` folders (the same sharing seen from the project side), and for
-Homebrew, unavailable simulators and Temp Files (the cleanup removes only part of what was measured).
+Homebrew, unavailable simulators and Temp Files (the cleanup removes only part of what was measured), and
+for unused anonymous Docker volumes (`docker system df` prints sizes in decimal units).
 A total that includes one of these says `up to` too.
 
 A failed removal is not counted as freed. When a folder removal or a cleanup command

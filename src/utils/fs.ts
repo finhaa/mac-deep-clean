@@ -31,6 +31,16 @@ export async function canWriteDir(dir: string): Promise<boolean> {
   }
 }
 
+// Opening a file to read and truncate it takes read and write permission on the file itself.
+export async function canWriteFile(file: string): Promise<boolean> {
+  try {
+    await fs.access(file, fs.constants.R_OK | fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Whether this process could remove the whole tree: every folder in it must be writable and searchable,
 // and a sticky folder inside also needs every entry to be this user's. Symlinks are not followed.
 export async function canRemoveTree(root: string): Promise<boolean> {

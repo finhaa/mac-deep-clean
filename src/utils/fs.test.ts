@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  canWriteFile,
   clearDir,
   getSize,
   isDirectory,
@@ -287,5 +288,26 @@ describe('sizeExcluding', () => {
     await fsp.writeFile(path.join(root, 'c'), Buffer.alloc(400));
     expect(await sizeExcluding(root, ['c'])).toBe(300);
     expect(await sizeExcluding(root, [])).toBe(700);
+  });
+});
+
+describe('canWriteFile', () => {
+  const file = () => path.join(root, 'f.log');
+
+  it.skipIf(process.getuid?.() === 0)(
+    'needs both read and write permission on the file',
+    async () => {
+      await fsp.writeFile(file(), 'x');
+      const allowed: boolean[] = [];
+      for (const mode of [0o600, 0o400, 0o200]) {
+        await fsp.chmod(file(), mode);
+        allowed.push(await canWriteFile(file()));
+      }
+      expect(allowed).toEqual([true, false, false]);
+    },
+  );
+
+  it('is false for a file that is not there', async () => {
+    expect(await canWriteFile(file())).toBe(false);
   });
 });

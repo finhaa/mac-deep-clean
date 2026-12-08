@@ -32,27 +32,34 @@ export function reclaimableBytes(dfOutput: string): number {
 
 const VOLUME_PREFIX = 'docker:volume:';
 
-interface DfVolume {
-  Name?: string;
-  Links?: string | number;
-  Size?: string;
-  Labels?: string;
+const ANONYMOUS_LABEL = 'com.docker.volume.anonymous=';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Unused anonymous volumes in `docker system df -v --format json` output; a named volume is never one. */
+/**
+ * Unused anonymous volumes in `docker system df -v --format json` output: no label but the anonymous one,
+ * no container linked. Anything that does not have that exact shape is left out, never guessed at.
+ */
 export function unusedAnonymousVolumes(dfJson: string): Array<{ name: string; size: number }> {
-  let volumes: DfVolume[];
+  let parsed: unknown;
   try {
-    volumes = (JSON.parse(dfJson) as { Volumes?: DfVolume[] }).Volumes ?? [];
+    parsed = JSON.parse(dfJson);
   } catch {
     return [];
   }
-  return volumes.flatMap((v) => {
-    const size = v.Size?.match(/^(\d+(?:\.\d+)?)\s*(B|KB|MB|GB|TB)$/i);
-    const anonymous = (v.Labels ?? '').split(',').includes('com.docker.volume.anonymous=');
-    if (!v.Name || !anonymous || Number(v.Links) !== 0 || !size) return [];
+  const volumes = isRecord(parsed) ? parsed.Volumes : undefined;
+  if (!Array.isArray(volumes)) return [];
+  return volumes.flatMap((v: unknown) => {
+    if (!isRecord(v)) return [];
+    const { Name, Links, Size, Labels } = v;
+    if (typeof Name !== 'string' || !Name || typeof Size !== 'string') return [];
+    if (Labels !== ANONYMOUS_LABEL || (Links !== 0 && Links !== '0')) return [];
+    const size = Size.match(/^(\d+(?:\.\d+)?)\s*(B|KB|MB|GB|TB)$/i);
+    if (!size) return [];
     const bytes = Math.round(toBytes(size[1]!, size[2]!));
-    return bytes > 0 ? [{ name: v.Name, size: bytes }] : [];
+    return bytes > 0 ? [{ name: Name, size: bytes }] : [];
   });
 }
 
@@ -60,7 +67,7 @@ export class DockerScanner extends BaseScanner {
   readonly name = 'Docker';
   readonly category = 'docker';
   readonly description =
-    'Docker unused images, stopped containers, build cache, unused anonymous volumes (named volumes are kept)';
+    'Docker unused images, stopped containers, build cache; unused anonymous volumes, picked by hand (named volumes are kept)';
   readonly risk = 'risky' as const;
 
   async scan(): Promise<ScanResult[]> {
@@ -82,13 +89,14 @@ export class DockerScanner extends BaseScanner {
           risk: this.risk,
           irreversible: true,
           description:
-            'docker system prune -a -f — unused images, stopped containers, build cache. Volumes (databases) are kept.',
+            'docker system prune -a -f — unused images, stopped containers, build cache. The prune never touches volumes.',
         });
       }
     }
 
-    const volumes = await run('docker system df -v --format json', { timeout: 30_000 });
-    if (volumes.code === 0) {
+    const volumes =
+      code === 0 ? await run('docker system df -v --format json', { timeout: 30_000 }) : undefined;
+    if (volumes?.code === 0) {
       for (const v of unusedAnonymousVolumes(volumes.stdout)) {
         results.push({
           path: `${VOLUME_PREFIX}${v.name}`,
@@ -97,6 +105,7 @@ export class DockerScanner extends BaseScanner {
           category: this.category,
           risk: this.risk,
           irreversible: true,
+          byHand: true,
           atMost: true,
           description: `docker volume rm ${v.name} — left by a removed container; may hold its data (a database without a named volume)`,
         });

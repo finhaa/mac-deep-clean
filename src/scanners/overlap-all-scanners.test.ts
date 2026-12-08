@@ -48,6 +48,7 @@ vi.mock('../utils/fs.js', async (importOriginal) => ({
   pathExists: vi.fn(async () => true),
   isDirectory: vi.fn(async () => true),
   canWriteDir: vi.fn(async () => true),
+  canWriteFile: vi.fn(async () => true),
   ownerUid: vi.fn(async () => process.getuid?.()),
   canRemoveTree: vi.fn(async () => true),
   listDir: vi.fn(async () => NAMES),

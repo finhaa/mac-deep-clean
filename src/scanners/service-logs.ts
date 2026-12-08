@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { CleanResult, ScanResult } from '../types.js';
-import { listDir, resolveDeletionTarget } from '../utils/fs.js';
+import { canWriteFile, listDir, resolveDeletionTarget } from '../utils/fs.js';
 import { addFailure } from '../utils/removal.js';
 import { BaseScanner } from './base-scanner.js';
 
@@ -23,8 +23,8 @@ export class ServiceLogsScanner extends BaseScanner {
       for (const name of await listDir(root)) {
         const file = path.join(root, name);
         const stat = await fs.lstat(file).catch(() => null);
-        if (!stat?.isFile() || stat.size < MIN_SIZE) continue;
-        if (!(await canWrite(file))) continue;
+        if (!stat?.isFile() || stat.nlink > 1 || stat.size < MIN_SIZE) continue;
+        if (!(await canWriteFile(file))) continue;
         results.push({
           path: file,
           size: stat.size,
@@ -44,11 +44,7 @@ export class ServiceLogsScanner extends BaseScanner {
     const result: CleanResult = { freed: 0, errors: [] };
     for (const r of results) {
       try {
-        const target = await resolveDeletionTarget(r.path);
-        const stat = await fs.lstat(target);
-        if (!stat.isFile()) throw new Error('no longer a regular file');
-        if (!dryRun) await fs.truncate(target, 0);
-        result.freed += stat.size;
+        result.freed += await emptyInPlace(await resolveDeletionTarget(r.path), dryRun);
       } catch (err) {
         addFailure(result, r.path, err);
       }
@@ -57,11 +53,18 @@ export class ServiceLogsScanner extends BaseScanner {
   }
 }
 
-async function canWrite(file: string): Promise<boolean> {
+// Opened without following a symlink and judged on the open handle, so a swap after the scan cannot
+// aim the truncate at another file; a second hard link would let it reach a file outside the log folder,
+// and a pipe swapped in must fail to open instead of blocking the clean.
+async function emptyInPlace(file: string, dryRun: boolean): Promise<number> {
+  const { O_NOFOLLOW, O_NONBLOCK, O_RDONLY, O_WRONLY } = fs.constants;
+  const handle = await fs.open(file, (dryRun ? O_RDONLY : O_WRONLY) | O_NOFOLLOW | O_NONBLOCK);
   try {
-    await fs.access(file, fs.constants.W_OK);
-    return true;
-  } catch {
-    return false;
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.nlink !== 1) throw new Error('no longer a plain log file');
+    if (!dryRun) await handle.truncate(0);
+    return stat.size;
+  } finally {
+    await handle.close();
   }
 }

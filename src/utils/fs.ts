@@ -154,8 +154,35 @@ async function removeResolved(real: string): Promise<void> {
     await fs.rm(real, { recursive: true, force: true });
   } catch (err) {
     if (!(await isDirectory(real))) throw err;
-    throw new IncompleteRemovalError((err as Error).message);
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code !== 'EACCES' && code !== 'EPERM')
+      throw new IncompleteRemovalError((err as Error).message);
+    try {
+      await grantOwnerAccess(real);
+      await fs.rm(real, { recursive: true, force: true });
+    } catch (retry) {
+      throw new IncompleteRemovalError((retry as Error).message);
+    }
   }
+}
+
+// A folder of ours without the owner write bit (a cached .app bundle, say) keeps its children: give the
+// bits back to the folders we own inside the target, never following a symlink, then the remove can finish.
+// Best effort: a folder that vanished, cannot be read or whose mode cannot change is skipped (a refused
+// folder is not entered), so the second remove is the only source of the error. The lstat and the chmod are
+// separate calls; swapping the folder for a symlink between them needs write access to its parent, and a
+// second lstat would sit in the same window.
+async function grantOwnerAccess(dir: string): Promise<void> {
+  const stat = await fs.lstat(dir).catch(() => null);
+  if (!stat?.isDirectory() || stat.uid !== process.getuid?.()) return;
+  if ((stat.mode & 0o700) !== 0o700) {
+    const granted = await fs.chmod(dir, (stat.mode & 0o7777) | 0o700).then(
+      () => true,
+      () => false,
+    );
+    if (!granted) return;
+  }
+  for (const name of await listDir(dir)) await grantOwnerAccess(path.join(dir, name));
 }
 
 export async function safeRemove(target: string): Promise<void> {

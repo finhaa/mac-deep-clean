@@ -64,7 +64,8 @@ async function write(file: string, bytes = MB): Promise<void> {
   await fsp.writeFile(file, Buffer.alloc(bytes, 1));
 }
 
-// A folder nothing can be removed from: what an open app or another user's file does to one entry.
+// A folder nothing can be removed from. It is ours, but the chmod spy below refuses to change it,
+// as the kernel does for another user's folder.
 async function lockedDir(dir: string): Promise<void> {
   await write(path.join(dir, 'held.bin'), 64 * 1024);
   await fsp.chmod(dir, 0o555);
@@ -85,8 +86,16 @@ const logged = () =>
     .mock.calls.map((c) => c.join(' '))
     .join('\n');
 
+const realChmod = fsp.chmod;
+
 beforeEach(() => {
   expect(HOME).toBe(h.home);
+  vi.spyOn(fsp, 'chmod').mockImplementation(async (target, mode) => {
+    if (!locked.includes(String(target))) return realChmod(target, mode);
+    throw Object.assign(new Error(`EPERM: operation not permitted, chmod '${target}'`), {
+      code: 'EPERM',
+    });
+  });
   spin.succeeded.length = 0;
   spin.warned.length = 0;
   vi.spyOn(console, 'log').mockImplementation(() => {});

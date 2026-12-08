@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
@@ -13,6 +14,7 @@ import {
   safeRemove,
   sizeExcluding,
 } from './fs.js';
+import { IncompleteRemovalError } from './removal.js';
 
 let root: string;
 
@@ -22,6 +24,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  execFileSync('chmod', ['-R', 'u+rwx', root]);
   await fsp.rm(root, { recursive: true, force: true });
 });
 
@@ -339,3 +342,154 @@ describe('a folder of ours without the owner write bit', () => {
     }
   });
 });
+
+// Root ignores the mode bits, so none of these removals can fail there and the guards cannot be seen.
+describe.skipIf(process.getuid?.() === 0)(
+  'the owner-bit retry only does what it is meant to',
+  () => {
+    const realChmod = fsp.chmod;
+    const realReaddir = fsp.readdir;
+    let base: string;
+
+    beforeEach(async () => {
+      base = await fsp.realpath(root);
+    });
+
+    async function folder(dir: string, mode: number): Promise<string> {
+      await fsp.mkdir(dir, { recursive: true });
+      await fsp.writeFile(path.join(dir, 'f'), 'x');
+      await fsp.chmod(dir, mode);
+      return dir;
+    }
+
+    const modeOf = async (p: string) => (await fsp.lstat(p)).mode & 0o7777;
+
+    function refuseChmodOn(...refused: string[]) {
+      return vi.spyOn(fsp, 'chmod').mockImplementation(async (target, mode) => {
+        if (!refused.includes(String(target))) return realChmod(target, mode);
+        throw Object.assign(new Error(`EPERM: operation not permitted, chmod '${target}'`), {
+          code: 'EPERM',
+        });
+      });
+    }
+
+    const rejectedWith = (code: string, message: string) =>
+      Object.assign(new Error(`${code}: ${message}`), { code });
+
+    it('adds exactly the owner bits and nothing else', async () => {
+      const top = await folder(path.join(base, 'top'), 0o555);
+      const chmod = vi.spyOn(fsp, 'chmod');
+      await safeRemove(top);
+      expect(chmod.mock.calls).toEqual([[top, 0o755]]);
+    });
+
+    it('keeps the group and other bits of a folder it widens when the remove still fails', async () => {
+      const top = path.join(base, 'top');
+      const mid = path.join(top, 'mid');
+      const stuck = await folder(path.join(mid, 'stuck'), 0o555);
+      await fsp.chmod(mid, 0o550);
+      await fsp.chmod(top, 0o555);
+      refuseChmodOn(stuck);
+      await expect(safeRemove(top)).rejects.toThrow(IncompleteRemovalError);
+      expect(await modeOf(mid)).toBe(0o750);
+      expect(await modeOf(top)).toBe(0o755);
+      expect(await modeOf(stuck)).toBe(0o555);
+    });
+
+    it('leaves a folder that belongs to another uid as it is and names the remove failure', async () => {
+      const cache = path.join(base, 'cache');
+      const app = await folder(path.join(cache, 'App'), 0o555);
+      const realUid = process.getuid?.() ?? 0;
+      vi.spyOn(process, 'getuid').mockReturnValue(realUid + 1);
+      const chmod = vi.spyOn(fsp, 'chmod');
+      const error = await safeRemove(cache).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(IncompleteRemovalError);
+      expect((error as Error).message).toMatch(/EACCES/);
+      expect(chmod).not.toHaveBeenCalled();
+      expect(await modeOf(app)).toBe(0o555);
+      expect(await pathExists(path.join(app, 'f'))).toBe(true);
+    });
+
+    it('never changes the mode of the target parent, a sibling, or anything outside the target', async () => {
+      const parent = path.join(base, 'parent');
+      const target = await folder(path.join(parent, 'target'), 0o555);
+      const sibling = await folder(path.join(parent, 'sibling'), 0o555);
+      await fsp.chmod(parent, 0o555);
+      const chmod = vi.spyOn(fsp, 'chmod');
+      await expect(safeRemove(target)).rejects.toThrow(IncompleteRemovalError);
+      expect(chmod.mock.calls.length).toBeGreaterThan(0);
+      for (const [changed] of chmod.mock.calls) {
+        expect(path.relative(target, String(changed)).startsWith('..')).toBe(false);
+      }
+      expect(await modeOf(parent)).toBe(0o555);
+      expect(await modeOf(sibling)).toBe(0o555);
+    });
+
+    it('does not go into a folder whose mode it could not change, and reports the remove failure', async () => {
+      const top = path.join(base, 'top');
+      const stuck = path.join(top, 'stuck');
+      const child = await folder(path.join(stuck, 'child'), 0o555);
+      await fsp.chmod(stuck, 0o555);
+      refuseChmodOn(stuck);
+      const error = await safeRemove(top).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(IncompleteRemovalError);
+      expect((error as Error).message).toMatch(/EACCES: permission denied/);
+      expect((error as Error).message).not.toMatch(/chmod/);
+      expect(await modeOf(child)).toBe(0o555);
+      expect(await pathExists(path.join(child, 'f'))).toBe(true);
+    });
+
+    it('retries after EPERM as well', async () => {
+      const top = await folder(path.join(base, 'top'), 0o555);
+      vi.spyOn(fsp, 'rm').mockRejectedValueOnce(rejectedWith('EPERM', 'operation not permitted'));
+      await safeRemove(top);
+      expect(await pathExists(top)).toBe(false);
+    });
+
+    it('does not retry an error that is neither EACCES nor EPERM', async () => {
+      const top = await folder(path.join(base, 'top'), 0o555);
+      const chmod = vi.spyOn(fsp, 'chmod');
+      const rm = vi.spyOn(fsp, 'rm').mockRejectedValueOnce(rejectedWith('EBUSY', 'resource busy'));
+      await expect(safeRemove(top)).rejects.toThrow(/EBUSY/);
+      expect(rm).toHaveBeenCalledTimes(1);
+      expect(chmod).not.toHaveBeenCalled();
+      expect(await modeOf(top)).toBe(0o555);
+    });
+
+    it('reports the error of the second remove, not the first', async () => {
+      const top = await folder(path.join(base, 'top'), 0o555);
+      vi.spyOn(fsp, 'rm')
+        .mockRejectedValueOnce(rejectedWith('EACCES', 'first failure'))
+        .mockRejectedValueOnce(rejectedWith('EACCES', 'second failure'));
+      const error = await safeRemove(top).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(IncompleteRemovalError);
+      expect((error as Error).message).toContain('second failure');
+      expect((error as Error).message).not.toContain('first failure');
+    });
+
+    it('does not let a folder it cannot read stop the second remove from being the error', async () => {
+      const top = path.join(base, 'top');
+      await folder(path.join(top, 'sub'), 0o555);
+      vi.spyOn(fsp, 'readdir').mockImplementation((async (dir: string, ...rest: unknown[]) => {
+        if (dir === top)
+          throw rejectedWith('ENOENT', `no such file or directory, scandir '${dir}'`);
+        return (realReaddir as (...a: unknown[]) => Promise<string[]>)(dir, ...rest);
+      }) as never);
+      const error = await safeRemove(top).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(IncompleteRemovalError);
+      expect((error as Error).message).toMatch(/EACCES/);
+      expect((error as Error).message).not.toMatch(/ENOENT|scandir/);
+    });
+
+    it('keeps giving bits back to the folders after one that vanished', async () => {
+      const top = path.join(base, 'top');
+      await folder(path.join(top, 'locked'), 0o555);
+      vi.spyOn(fsp, 'readdir').mockImplementation((async (dir: string, ...rest: unknown[]) => {
+        const names = await (realReaddir as (...a: unknown[]) => Promise<string[]>)(dir, ...rest);
+        return dir === top ? ['gone', ...names] : names;
+      }) as never);
+      await safeRemove(top);
+      expect(await pathExists(top)).toBe(false);
+    });
+  },
+);

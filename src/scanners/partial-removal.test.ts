@@ -64,7 +64,8 @@ async function write(file: string, bytes = MB): Promise<void> {
   await fsp.writeFile(file, Buffer.alloc(bytes, 1));
 }
 
-// A folder nothing can be removed from, whose mode the run cannot change either: another user's folder.
+// A folder nothing can be removed from. It is ours, but the chmod spy below refuses to change it,
+// as the kernel does for another user's folder.
 async function lockedDir(dir: string): Promise<void> {
   await write(path.join(dir, 'held.bin'), 64 * 1024);
   await fsp.chmod(dir, 0o555);

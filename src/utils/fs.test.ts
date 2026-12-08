@@ -519,7 +519,7 @@ describe.skipIf(process.getuid?.() === 0)(
         const [message] = flushWarnings();
         expect(message).toContain('App Management');
         expect(message).toContain('Privacy & Security');
-        expect(message.split('\n')[1]).toBe(`    ${bundle}`);
+        expect(message?.split('\n')[1]).toBe(`    ${bundle}`);
         expect(message).not.toContain('Contents');
       });
 

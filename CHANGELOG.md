@@ -46,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `clean` removes a cache folder that holds a folder of yours without the owner write bit
+  (a cached `.app` bundle): it gives your own folders inside the target their owner bits back,
+  never through a symlink, and removes again instead of stopping half done.
 - Paths are judged as the kernel resolves them, not as they are spelled. A deletion target that
   is not a symlink is checked under its real path, so `~/.ẞh` (capital sharp s, which the default
   volume reads as `ss`) can no longer delete `~/.ssh`, and the case fold now maps that letter to

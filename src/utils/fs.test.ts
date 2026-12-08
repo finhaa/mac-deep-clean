@@ -289,3 +289,53 @@ describe('sizeExcluding', () => {
     expect(await sizeExcluding(root, [])).toBe(700);
   });
 });
+
+describe('a folder of ours without the owner write bit', () => {
+  async function readOnlyBundle(parent: string): Promise<string> {
+    const contents = path.join(parent, 'App.app', 'Contents');
+    await fsp.mkdir(contents, { recursive: true });
+    await fsp.writeFile(path.join(contents, 'Info.plist'), 'x');
+    await fsp.mkdir(path.join(contents, 'Locked'));
+    await fsp.chmod(path.join(contents, 'Locked'), 0o000);
+    await fsp.chmod(contents, 0o555);
+    await fsp.chmod(path.join(parent, 'App.app'), 0o555);
+    return contents;
+  }
+
+  it('is removed whole by safeRemove', async () => {
+    const cache = path.join(root, 'cache');
+    await readOnlyBundle(cache);
+    await safeRemove(cache);
+    expect(await pathExists(cache)).toBe(false);
+  });
+
+  it('is removed whole by clearDir, which books its size', async () => {
+    const cache = path.join(root, 'cache');
+    await readOnlyBundle(path.join(cache, 'bc'));
+    const { freed, errors, incomplete } = await clearDir(cache);
+    expect(errors).toEqual([]);
+    expect(incomplete).toBeUndefined();
+    expect(freed).toBeGreaterThan(0);
+    expect(await listDir(cache)).toEqual([]);
+  });
+
+  it('never changes the mode of a folder a symlink inside the target points to', async () => {
+    const outside = path.join(root, 'outside');
+    await fsp.mkdir(outside);
+    await fsp.writeFile(path.join(outside, 'keep'), 'x');
+    await fsp.chmod(outside, 0o555);
+    const cache = path.join(root, 'cache');
+    await readOnlyBundle(cache);
+    await fsp.chmod(path.join(cache, 'App.app'), 0o755);
+    await fsp.symlink(outside, path.join(cache, 'App.app', 'link'));
+    await fsp.chmod(path.join(cache, 'App.app'), 0o555);
+    try {
+      await safeRemove(cache);
+      expect(await pathExists(cache)).toBe(false);
+      expect((await fsp.stat(outside)).mode & 0o777).toBe(0o555);
+      expect(await listDir(outside)).toEqual(['keep']);
+    } finally {
+      await fsp.chmod(outside, 0o755);
+    }
+  });
+});

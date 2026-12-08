@@ -144,8 +144,32 @@ async function removeResolved(real: string): Promise<void> {
     await fs.rm(real, { recursive: true, force: true });
   } catch (err) {
     if (!(await isDirectory(real))) throw err;
-    throw new IncompleteRemovalError((err as Error).message);
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code !== 'EACCES' && code !== 'EPERM')
+      throw new IncompleteRemovalError((err as Error).message);
+    try {
+      await grantOwnerAccess(real);
+      await fs.rm(real, { recursive: true, force: true });
+    } catch (retry) {
+      throw new IncompleteRemovalError((retry as Error).message);
+    }
   }
+}
+
+// A folder of ours without the owner write bit (a cached .app bundle, say) keeps its children: give the
+// bits back to the folders we own inside the target, never following a symlink, then the remove can finish.
+// A folder whose mode cannot change is left as it is, and the second remove names it.
+async function grantOwnerAccess(dir: string): Promise<void> {
+  const stat = await fs.lstat(dir);
+  if (!stat.isDirectory() || stat.uid !== process.getuid?.()) return;
+  if ((stat.mode & 0o700) !== 0o700) {
+    const granted = await fs.chmod(dir, stat.mode | 0o700).then(
+      () => true,
+      () => false,
+    );
+    if (!granted) return;
+  }
+  for (const name of await fs.readdir(dir)) await grantOwnerAccess(path.join(dir, name));
 }
 
 export async function safeRemove(target: string): Promise<void> {

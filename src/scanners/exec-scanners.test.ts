@@ -239,7 +239,7 @@ describe('DockerScanner', () => {
 
   it('reports the reclaimable total as one prune item and the VM disk as info only', async () => {
     existsMock.mockResolvedValue(true);
-    runMock.mockResolvedValueOnce(ok(DF));
+    runMock.mockResolvedValueOnce(ok(DF)).mockResolvedValueOnce(fail());
     await put('Library/Containers/com.docker.docker/Data/vms', 20 * MB);
     const results = await new DockerScanner().scan();
     expect(results.map((r) => [r.path, r.cleanable])).toEqual([
@@ -251,7 +251,7 @@ describe('DockerScanner', () => {
 
   it('reports no prune item when docker is not answering', async () => {
     existsMock.mockResolvedValue(true);
-    runMock.mockResolvedValueOnce(fail('daemon not running'));
+    runMock.mockResolvedValue(fail('daemon not running'));
     expect(await new DockerScanner().scan()).toEqual([]);
   });
 
@@ -311,9 +311,9 @@ describe('size floors, pinned at the byte', () => {
 
   it('DockerScanner offers no prune for nothing reclaimable and offers one for a single byte', async () => {
     existsMock.mockResolvedValue(true);
-    runMock.mockResolvedValueOnce(ok('Images\t0B (0%)\n'));
+    runMock.mockResolvedValueOnce(ok('Images\t0B (0%)\n')).mockResolvedValueOnce(fail());
     expect(await new DockerScanner().scan()).toEqual([]);
-    runMock.mockResolvedValueOnce(ok('Images\t1B (100%)\n'));
+    runMock.mockResolvedValueOnce(ok('Images\t1B (100%)\n')).mockResolvedValueOnce(fail());
     expect((await new DockerScanner().scan()).map((r) => [r.path, r.size])).toEqual([
       ['docker:system', 1],
     ]);

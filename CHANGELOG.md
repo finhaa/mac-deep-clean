@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `service-logs` scanner: Homebrew service logs in `/opt/homebrew/var/log` of 10 MB or more,
+  emptied in place so a service holding the file open gives the space back.
+- `test-databases` scanner: local Postgres databases named like test runs (`parse_test_x`,
+  `api_x_test`), dropped with `dropdb`, picked by hand only.
+- `docker` offers unused anonymous volumes one by one; named volumes stay kept.
 - Initial 27-scanner suite covering wallpaper cache, Electron app caches,
   containers, screen recording apps, Docker, Android SDK/AVDs,
   iOS simulators + Xcode DerivedData, iOS device backups, Time Machine

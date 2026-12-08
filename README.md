@@ -8,7 +8,9 @@ Most Mac cleaners cover generic caches, logs, Homebrew, and Xcode. They ignore t
 - Electron app caches (Claude, Cursor, VS Code, Slack, Discord, Figma, Linear, Obsidian…)
 - Granular `~/Library/Containers` and `~/Library/Group Containers` caches
 - Screen recording apps (Cap, Screen Studio, OBS)
-- Docker prune (unused images, stopped containers, build cache; volumes are kept)
+- Docker prune (unused images, stopped containers, build cache) and unused anonymous volumes; named volumes are kept
+- Leftover local Postgres test databases (`parse_test_x`, `api_x_test`), picked by hand only
+- Homebrew service logs (`/opt/homebrew/var/log`) a crash-looping service can grow to many GB
 - Android SDK, emulators, AVDs
 - Time Machine local snapshots
 - APFS snapshots
@@ -58,7 +60,7 @@ pick, and with neither they print one line, exit 1 and delete nothing. Ctrl+C at
 
 ## What `clean` picks
 
-- `clean` scans every category except the risky ones (`docker`) and hides risky items, such as APFS
+- `clean` scans every category except the risky ones (`docker`, `test-databases`) and hides risky items, such as APFS
   snapshots and Electron app state. In the list only the safe items start ticked.
 - `--risky` adds the risky categories and items.
 - `--category <name>` scans only that category and shows every item of it, risky ones too.
@@ -67,7 +69,8 @@ pick, and with neither they print one line, exit 1 and delete nothing. Ctrl+C at
 - With `--yes` only safe items are picked unless you pass `--risky` or name a `--category`. `--yes --risky` adds
   the moderate and risky ones except the irreversible items, and `--yes --category <name>` picks every item of
   that category, irreversible ones too. `.venv` and `venv` folders and the pre-commit caches are never picked
-  by `--yes`, not even with `--category project-artifacts` or `--category dev-cache`. The pre-commit caches
+  by `--yes`, not even with `--category project-artifacts` or `--category dev-cache`, and neither are local
+  test databases, not even with `--category test-databases`. The pre-commit caches
   (`~/.cache/pre-commit` and `~/Library/Caches/pre-commit`) also hold pre-commit's `patch*` backups of unstaged
   changes.
 
@@ -80,7 +83,8 @@ category, as in `clean --category time-machine --yes`, which then picks every it
 - `ios-backups`: iOS device backups
 - `screen-recording`: screen recording app data
 - `music-creation`: GarageBand and Logic sound libraries
-- `docker`: the `docker system prune`
+- `docker`: the `docker system prune` and unused anonymous volumes
+- `test-databases`: local Postgres test databases (never picked by `--yes`)
 - `ios-simulators`: Xcode Archives (DerivedData and unavailable simulators are not irreversible)
 - `android`: Android virtual devices (the SDK and its caches are not)
 - `electron`: Electron app state folders, listed only with `--deep`
@@ -200,6 +204,7 @@ never listed. Review carefully; export anything you care about before cleaning.
 | Containers            | `containers`         | moderate |
 | Screen Recording      | `screen-recording`   | moderate |
 | Docker                | `docker`             | risky    |
+| Local Test Databases  | `test-databases`     | risky    |
 | Android SDK           | `android`            | moderate |
 | iOS Simulators & Xcode | `ios-simulators`    | safe     |
 | iOS Device Backups    | `ios-backups`        | moderate |
@@ -218,6 +223,7 @@ never listed. Review carefully; export anything you care about before cleaning.
 | Trash                 | `trash`              | moderate |
 | Orphaned LaunchAgents | `launch-agents`      | moderate |
 | Logs                  | `logs`               | safe     |
+| Homebrew Service Logs | `service-logs`       | safe     |
 | User Caches           | `user-cache`         | safe     |
 | System Caches         | `system-cache`       | moderate |
 | Project Build Artifacts | `project-artifacts` | moderate |
@@ -251,7 +257,9 @@ Plus two extra commands:
 - Risky items are excluded from cleanup unless you pass `--risky` or name their `--category`, and `--yes` picks an irreversible item only when you name its `--category` ([the full list](#what-clean-picks)).
 - `--dry-run` is 100% side-effect-free.
 - The uv cache in its default locations is never deleted; run `uv cache clean` to clear it.
-- Docker uses `docker system prune`, not manual `rm`.
+- Docker uses `docker system prune` and `docker volume rm` of the listed anonymous volumes, not manual `rm`.
+- Test databases go through `dropdb`, which refuses a database a client is connected to.
+- Homebrew service logs are emptied in place, not deleted: the running service holds them open.
 - iOS simulators use `xcrun simctl delete`, not manual `rm`.
 - Size calculations timeout after 30s to avoid hangs on SIP-protected dirs.
 - Time Machine and APFS snapshot deletion runs `sudo tmutil` or `sudo diskutil` for that one command, which asks for your password.

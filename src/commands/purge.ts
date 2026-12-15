@@ -60,6 +60,7 @@ export async function purgeCommand(options: PurgeOptions = {}): Promise<void> {
   const spinner = ora('Walking project roots…').start();
   const results = await scanner.scan();
   spinner.succeed(`Found ${results.length} build artifact dir(s)`);
+  printWarnings();
 
   if (results.length === 0) {
     console.log(chalk.green('\n✓ Nothing to purge.\n'));

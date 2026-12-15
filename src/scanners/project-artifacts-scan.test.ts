@@ -135,10 +135,15 @@ describe('ProjectArtifactsScanner.scan filters', () => {
     expect(paths).toEqual([pods, rust].sort());
   });
 
-  it('walks five levels below the search root and no deeper', async () => {
-    const shallow = await artifact(path.join(root, 'a/b/c/d/node_modules'));
-    await artifact(path.join(root, 'a/b/c/d/e/node_modules'));
-    expect((await scanner(root).scan()).map((r) => r.path)).toEqual([shallow]);
+  it('finds an artifact however deep it sits below the search root, and nothing inside it', async () => {
+    const deep = await artifact(path.join(root, 'rd/app/App/core/analytics/api/node_modules'));
+    await artifact(path.join(deep, 'dep/node_modules'));
+    expect((await scanner(root).scan()).map((r) => r.path)).toEqual([deep]);
+  });
+
+  it('never looks inside a .git folder', async () => {
+    await artifact(path.join(root, 'repo/.git/node_modules'));
+    expect(await scanner(root).scan()).toEqual([]);
   });
 
   it('skips an artifact of 9 MB, just under the floor', async () => {

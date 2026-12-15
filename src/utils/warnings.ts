@@ -3,7 +3,7 @@ import chalk from 'chalk';
 import { stripControl, tildify } from './format.js';
 import { HOMES, isInside } from './paths.js';
 
-type WarningKind = 'fda' | 'sudo' | 'appmgmt' | 'other';
+type WarningKind = 'fda' | 'sudo' | 'appmgmt' | 'cut' | 'other';
 
 interface PermissionWarning {
   kind: WarningKind;
@@ -27,6 +27,11 @@ export function addAppManagementWarning(failedPath: string): void {
   const at = parts.findIndex((part) => /.\.app$/i.test(part));
   if (at < 0) return;
   warnings.push({ kind: 'appmgmt', path: parts.slice(0, at + 1).join(path.sep), partialBytes: 0 });
+}
+
+// A folder search that ran out of time or output space leaves what lies past the cut unseen.
+export function addSearchCutWarning(root: string): void {
+  warnings.push({ kind: 'cut', path: root, partialBytes: 0 });
 }
 
 const SYSTEM_ROOTS = ['/Library', '/private', '/System', '/usr'];
@@ -54,12 +59,19 @@ export function flushWarnings(): string[] {
   const sudo = normalized.filter((w) => w.kind === 'sudo');
   const other = normalized.filter((w) => w.kind === 'other');
   const appMgmt = normalized.filter((w) => w.kind === 'appmgmt');
+  const cut = normalized.filter((w) => w.kind === 'cut');
 
   const out: string[] = [];
 
   if (appMgmt.length > 0) {
     out.push(
       `${new Set(appMgmt.map((w) => w.path)).size} .app bundle(s) could not be fully removed; macOS App Management may be blocking it:\n    ${sampleLines(appMgmt)}\n    Fix: System Settings → Privacy & Security → App Management\n    → add ${terminalName()} and restart it.`,
+    );
+  }
+
+  if (cut.length > 0) {
+    out.push(
+      `A folder search stopped early, so results under these folders may be missing:\n    ${sampleLines(cut)}`,
     );
   }
 

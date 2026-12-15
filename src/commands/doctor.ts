@@ -15,6 +15,7 @@ import {
 import { getSize, pathExists } from '../utils/fs.js';
 import { partitionCleanable } from '../utils/partition.js';
 import { HOME } from '../utils/paths.js';
+import { printWarnings } from '../utils/warnings.js';
 
 interface DiskInfo {
   total: number;
@@ -117,4 +118,5 @@ export async function doctorCommand(): Promise<void> {
   const total = reports.reduce((s, r) => s + r.totalSize, 0);
   const atMost = anyAtMost(reports.flatMap((r) => r.results));
   console.log(`\n${chalk.bold('Total potential:')} ${markAtMost(total, atMost, colorSize)}\n`);
+  printWarnings();
 }

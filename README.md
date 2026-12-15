@@ -254,8 +254,10 @@ Plus two extra commands:
 
 - **`purge`** — walks `~/code`, `~/Projects`, `~/dev`, etc. and finds
   `node_modules`, `.venv`, `target`, `Pods`, `.next`, `.terraform`,
-  and friends. Dedupes by realpath so case-insensitive APFS doesn't
-  double-count.
+  and friends at any depth below each root (it never looks inside a
+  match or a `.git` folder). Dedupes by realpath so case-insensitive APFS
+  doesn't double-count. If the search runs out of time (10 minutes per root),
+  a warning names the root whose results may be incomplete.
   `--path` refuses your home folder, system folders and installed-software
   folders such as `/Applications` and `~/Library`.
 - **`duplicates <path>`** — read-only sha256 duplicate file detector,

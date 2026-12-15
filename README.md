@@ -98,8 +98,15 @@ pnpm store and the Bun cache (their files can be linked or cloned into your proj
 with a `v<N>/links` folder is listed as not cleanable instead), for
 `node_modules`, `.venv` and `venv` folders (the same sharing seen from the project side), and for
 Homebrew, unavailable simulators and Temp Files (the cleanup removes only part of what was measured), and
-for unused anonymous Docker volumes (`docker system df` prints sizes in decimal units).
+for unused anonymous Docker volumes (`docker system df` rounds the sizes it prints).
 A total that includes one of these says `up to` too.
+
+What `clean` reports as freed by a cleanup command is measured, not the scanned size. For Homebrew it is
+how much the download cache shrank (old formula versions that `brew cleanup` also removes are not
+counted), for unavailable simulators how much `~/Library/Developer/CoreSimulator/Devices` shrank, and for
+the Docker prune the `Total reclaimed space` docker prints. Docker sizes are read in the decimal units
+docker uses (1 GB is 1,000,000,000 bytes). Docker Desktop frees that space inside its VM; the Mac may get
+it back a few minutes later.
 
 A failed removal is not counted as freed. When a folder removal or a cleanup command
 (`docker system prune`, `brew cleanup`, `simctl delete`, the Temp Files `find`) fails partway,

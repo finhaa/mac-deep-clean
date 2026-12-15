@@ -255,9 +255,10 @@ Plus two extra commands:
 - **`purge`** — walks `~/code`, `~/Projects`, `~/dev`, etc. and finds
   `node_modules`, `.venv`, `target`, `Pods`, `.next`, `.terraform`,
   and friends at any depth below each root (it never looks inside a
-  match or a `.git` folder). It skips linked git worktrees and anything inside
-  a pnpm store, whose `node_modules` your projects link into. Dedupes by realpath so case-insensitive APFS
-  doesn't double-count. If the search runs out of time (10 minutes per root),
+  match or a `.git` folder). It skips linked git worktrees and anything
+  inside a pnpm store (below a `v<N>` folder that holds `files`), whose
+  `node_modules` your projects link into. Dedupes by realpath so
+  case-insensitive APFS doesn't double-count. If the search runs out of time (10 minutes per root),
   a warning names the root whose results may be incomplete.
   `--path` refuses your home folder, system folders and installed-software
   folders such as `/Applications` and `~/Library`.
@@ -271,6 +272,7 @@ Plus two extra commands:
 - Risky items are excluded from cleanup unless you pass `--risky` or name their `--category`, and `--yes` picks an irreversible item only when you name its `--category` ([the full list](#what-clean-picks)).
 - `--dry-run` is 100% side-effect-free.
 - The uv cache in its default locations is never deleted; run `uv cache clean` to clear it.
+- A pnpm store with a `links` folder (pnpm's global virtual store, which projects symlink into) is never deleted; run `pnpm store prune` to trim it.
 - Docker uses `docker system prune` and `docker volume rm` of the listed anonymous volumes, not manual `rm`.
 - Test databases go through `dropdb`, which refuses a database a client is connected to.
 - Homebrew service logs are emptied in place, not deleted: the running service holds them open.

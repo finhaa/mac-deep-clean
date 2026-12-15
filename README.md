@@ -255,7 +255,8 @@ Plus two extra commands:
 - **`purge`** — walks `~/code`, `~/Projects`, `~/dev`, etc. and finds
   `node_modules`, `.venv`, `target`, `Pods`, `.next`, `.terraform`,
   and friends at any depth below each root (it never looks inside a
-  match or a `.git` folder). Dedupes by realpath so case-insensitive APFS
+  match or a `.git` folder). It skips linked git worktrees and anything inside
+  a pnpm store, whose `node_modules` your projects link into. Dedupes by realpath so case-insensitive APFS
   doesn't double-count. If the search runs out of time (10 minutes per root),
   a warning names the root whose results may be incomplete.
   `--path` refuses your home folder, system folders and installed-software

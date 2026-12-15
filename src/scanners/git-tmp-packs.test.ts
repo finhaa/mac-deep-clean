@@ -123,13 +123,15 @@ describe('GitTmpPacksScanner.scan', () => {
     expect(await scanner().scan()).toEqual([]);
   });
 
-  it('walks five levels below the search root and no deeper', async () => {
-    const shallow = await writeAged(path.join(root, 'a/b/c/repo/.git/objects/pack/tmp_pack_5'), 60);
-    await writeAged(path.join(root, 'a/b/c/d/repo/.git/objects/pack/tmp_pack_6'), 60);
+  it('finds a repository however deep it sits below the search root', async () => {
+    const deep = await writeAged(
+      path.join(root, 'a/b/c/d/e/f/repo/.git/objects/pack/tmp_pack_deep'),
+      60,
+    );
 
     const results = await scanner().scan();
 
-    expect(results.map((r) => r.path)).toEqual([shallow]);
+    expect(results.map((r) => r.path)).toEqual([deep]);
   });
 
   it('does not look for repositories inside node_modules', async () => {

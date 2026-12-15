@@ -183,6 +183,50 @@ describe('dev caches whose files installs may share', () => {
     },
   );
 
+  it.each(['Library/pnpm/store', '.pnpm-store'])(
+    'lists %s as not cleanable when projects link into its links folder',
+    async (rel) => {
+      await cache(`${rel}/v11/files`);
+      await fsp.mkdir(home(rel, 'v11/links/x/1.0.0/h/node_modules'), { recursive: true });
+      const [result] = await scanned();
+      expect(result).toMatchObject({ rel, cleanable: false });
+      expect(result?.description).toContain('`pnpm store prune`');
+    },
+  );
+
+  it('checks only the pnpm stores for a links folder, so a Bun cache that has one stays cleanable', async () => {
+    await cache('.bun/install/cache/v1');
+    await fsp.mkdir(home('.bun/install/cache/v1/links'), { recursive: true });
+    const [result] = await scanned();
+    expect(result).toMatchObject({ rel: '.bun/install/cache', atMost: true });
+    expect(result?.cleanable).toBeUndefined();
+  });
+
+  it('finds the links folder in any version folder of a store, not just the first', async () => {
+    await cache('.pnpm-store/v10/files');
+    await fsp.mkdir(home('.pnpm-store/v11/links'), { recursive: true });
+    const [result] = await scanned();
+    expect(result).toMatchObject({ rel: '.pnpm-store', cleanable: false });
+  });
+
+  it('keeps a pnpm store not cleanable whatever its version folder is called', async () => {
+    await cache('.pnpm-store/v11-next/files');
+    await fsp.mkdir(home('.pnpm-store/v11-next/links'), { recursive: true });
+    const [result] = await scanned();
+    expect(result).toMatchObject({ rel: '.pnpm-store', cleanable: false });
+  });
+
+  it('keeps a pnpm store with a links folder through clean --yes, which deletes the one without', async () => {
+    await cache('Library/pnpm/store/v11/files');
+    await fsp.mkdir(home('Library/pnpm/store/v11/links'), { recursive: true });
+    await cache('.pnpm-store/v10/files');
+
+    await cleanTicking({ yes: true, category: 'dev-cache' }, () => true);
+
+    expect(fs.existsSync(home('Library/pnpm/store/v11/files/blob'))).toBe(true);
+    expect(fs.existsSync(home('.pnpm-store'))).toBe(false);
+  });
+
   it('marks nothing of the kind on a cache that shares nothing', async () => {
     await cache('.npm/_cacache');
     const [result] = await scanned();

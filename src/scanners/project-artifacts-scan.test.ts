@@ -141,6 +141,38 @@ describe('ProjectArtifactsScanner.scan filters', () => {
     expect((await scanner(root).scan()).map((r) => r.path)).toEqual([deep]);
   });
 
+  it('never offers a node_modules inside a pnpm store, which installed projects link into', async () => {
+    const project = await artifact(path.join(root, 'parse/node_modules'));
+    const store = path.join(root, 'parse/.pnpm-store/v11');
+    await fs.mkdir(path.join(store, 'files/00'), { recursive: true });
+    await artifact(path.join(store, 'links/@/exceljs/4.4.0/34c81171/node_modules'));
+    await artifact(path.join(root, 'cache/pnpm/store/v10/files'));
+    await artifact(path.join(root, 'cache/pnpm/store/v10/links/x/1.0.0/h/node_modules'));
+
+    expect((await scanner(root).scan()).map((r) => r.path)).toEqual([project]);
+  });
+
+  it('never offers a store node_modules when the search root is inside the store', async () => {
+    const links = path.join(root, 'store/v11/links');
+    await fs.mkdir(path.join(root, 'store/v11/files'), { recursive: true });
+    await artifact(path.join(links, 'x/1.0.0/h/node_modules'));
+    expect(await scanner(links).scan()).toEqual([]);
+  });
+
+  it('still offers a node_modules below a folder named like a store version that holds no files dir', async () => {
+    const api = await artifact(path.join(root, 'api/v2/node_modules'));
+    expect((await scanner(root).scan()).map((r) => r.path)).toEqual([api]);
+  });
+
+  it('still offers a node_modules beside a files dir in a folder not named like a store version', async () => {
+    const found: string[] = [];
+    for (const name of ['site', 'v2-api', 'xv2', 'vendor', 'x2']) {
+      await fs.mkdir(path.join(root, name, 'files'), { recursive: true });
+      found.push(await artifact(path.join(root, name, 'node_modules')));
+    }
+    expect((await scanner(root).scan()).map((r) => r.path).sort()).toEqual(found.sort());
+  });
+
   it('never looks inside a .git folder', async () => {
     await artifact(path.join(root, 'repo/.git/node_modules'));
     expect(await scanner(root).scan()).toEqual([]);

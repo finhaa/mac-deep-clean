@@ -80,6 +80,7 @@ export class ProjectArtifactsScanner extends BaseScanner {
     for (const root of roots) {
       for (const target of await findDirsNamed(root, ARTIFACT_DIRS)) {
         if (await isInsideLinkedWorktree(target, root)) continue;
+        if (await isInsidePnpmStore(target)) continue;
         if (await isExcluded(target, skip)) continue;
         if (!(await looksLikeBuildArtifact(target))) continue;
         const size = await getSize(target);
@@ -169,6 +170,16 @@ export async function isInsideLinkedWorktree(target: string, root: string): Prom
     const st = await fs.lstat(path.join(dir, '.git')).catch(() => null);
     if (st?.isFile()) return true;
     dir = path.dirname(dir);
+  }
+  return false;
+}
+
+// A pnpm store is laid out as <store-dir>/v<N>/files/..., and the node_modules under its links/ folder are
+// what installed projects symlink into. Checked up to the filesystem root, since the search root may sit inside one.
+export async function isInsidePnpmStore(target: string): Promise<boolean> {
+  for (let dir = path.dirname(target); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    if (/^v\d+$/.test(path.basename(dir)) && (await isDirectory(path.join(dir, 'files'))))
+      return true;
   }
   return false;
 }

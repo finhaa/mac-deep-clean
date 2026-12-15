@@ -55,6 +55,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `purge` (and the `project-artifacts` category) no longer offers the `node_modules` folders inside a
+  pnpm store (`<store>/v<N>/links/...`), which installed projects link into: deleting one broke them.
+- `clean` no longer deletes a pnpm store that has a `v<N>/links` folder (pnpm's global virtual store): it is
+  listed as not cleanable, with `pnpm store prune` as the way to trim it.
 - `clean` removes a cache folder that holds a folder of yours without the owner write bit
   (a cached `.app` bundle): it gives your own folders inside the target their owner bits back,
   never through a symlink, and removes again instead of stopping half done. If the second

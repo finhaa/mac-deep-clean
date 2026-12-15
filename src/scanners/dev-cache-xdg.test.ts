@@ -202,6 +202,13 @@ describe('dev caches whose files installs may share', () => {
     expect(result?.cleanable).toBeUndefined();
   });
 
+  it('finds the links folder in any version folder of a store, not just the first', async () => {
+    await cache('.pnpm-store/v10/files');
+    await fsp.mkdir(home('.pnpm-store/v11/links'), { recursive: true });
+    const [result] = await scanned();
+    expect(result).toMatchObject({ rel: '.pnpm-store', cleanable: false });
+  });
+
   it('keeps a pnpm store not cleanable whatever its version folder is called', async () => {
     await cache('.pnpm-store/v11-next/files');
     await fsp.mkdir(home('.pnpm-store/v11-next/links'), { recursive: true });

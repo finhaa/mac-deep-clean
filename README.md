@@ -95,7 +95,7 @@ category, as in `clean --category time-machine --yes`, which then picks every it
 
 A size shown as `up to X` is an upper bound: deleting the item may give back less. It is used for the
 pnpm store and the Bun cache (their files can be linked or cloned into your projects; a pnpm store
-with a `links` folder is listed as not cleanable instead), for
+with a `v<N>/links` folder is listed as not cleanable instead), for
 `node_modules`, `.venv` and `venv` folders (the same sharing seen from the project side), and for
 Homebrew, unavailable simulators and Temp Files (the cleanup removes only part of what was measured), and
 for unused anonymous Docker volumes (`docker system df` prints sizes in decimal units).
@@ -274,7 +274,7 @@ Plus two extra commands:
 - Risky items are excluded from cleanup unless you pass `--risky` or name their `--category`, and `--yes` picks an irreversible item only when you name its `--category` ([the full list](#what-clean-picks)).
 - `--dry-run` is 100% side-effect-free.
 - The uv cache in its default locations is never deleted; run `uv cache clean` to clear it.
-- A pnpm store with a `links` folder (pnpm's global virtual store, which projects symlink into) is never deleted; run `pnpm store prune` to trim it.
+- A pnpm store with a `v<N>/links` folder (pnpm's global virtual store, which projects symlink into) is never deleted; run `pnpm store prune` to trim it.
 - Docker uses `docker system prune` and `docker volume rm` of the listed anonymous volumes, not manual `rm`.
 - Test databases go through `dropdb`, which refuses a database a client is connected to.
 - Homebrew service logs are emptied in place, not deleted: the running service holds them open.

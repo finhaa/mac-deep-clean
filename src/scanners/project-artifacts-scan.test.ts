@@ -166,7 +166,7 @@ describe('ProjectArtifactsScanner.scan filters', () => {
 
   it('still offers a node_modules beside a files dir in a folder not named like a store version', async () => {
     const found: string[] = [];
-    for (const name of ['site', 'v2-api', 'xv2']) {
+    for (const name of ['site', 'v2-api', 'xv2', 'vendor', 'x2']) {
       await fs.mkdir(path.join(root, name, 'files'), { recursive: true });
       found.push(await artifact(path.join(root, name, 'node_modules')));
     }

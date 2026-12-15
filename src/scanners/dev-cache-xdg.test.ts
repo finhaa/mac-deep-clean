@@ -194,6 +194,21 @@ describe('dev caches whose files installs may share', () => {
     },
   );
 
+  it('checks only the pnpm stores for a links folder, so a Bun cache that has one stays cleanable', async () => {
+    await cache('.bun/install/cache/v1');
+    await fsp.mkdir(home('.bun/install/cache/v1/links'), { recursive: true });
+    const [result] = await scanned();
+    expect(result).toMatchObject({ rel: '.bun/install/cache', atMost: true });
+    expect(result?.cleanable).toBeUndefined();
+  });
+
+  it('keeps a pnpm store not cleanable whatever its version folder is called', async () => {
+    await cache('.pnpm-store/v11-next/files');
+    await fsp.mkdir(home('.pnpm-store/v11-next/links'), { recursive: true });
+    const [result] = await scanned();
+    expect(result).toMatchObject({ rel: '.pnpm-store', cleanable: false });
+  });
+
   it('keeps a pnpm store with a links folder through clean --yes, which deletes the one without', async () => {
     await cache('Library/pnpm/store/v11/files');
     await fsp.mkdir(home('Library/pnpm/store/v11/links'), { recursive: true });

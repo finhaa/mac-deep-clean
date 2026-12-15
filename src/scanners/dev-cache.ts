@@ -79,7 +79,7 @@ export class DevCacheScanner extends BaseScanner {
 // pnpm's global virtual store keeps packages in <store>/v<N>/links, and projects' node_modules are symlinks there.
 async function projectsLinkInto(store: string): Promise<boolean> {
   for (const name of await listDir(store)) {
-    if (/^v\d+$/.test(name) && (await isDirectory(path.join(store, name, 'links')))) return true;
+    if (await isDirectory(path.join(store, name, 'links'))) return true;
   }
   return false;
 }

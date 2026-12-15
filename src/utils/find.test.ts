@@ -194,7 +194,24 @@ describe('runFind when the search is cut off', () => {
 
     const [warning] = flushWarnings();
     expect(warning).toContain('stopped early');
-    expect(warning).toContain('\n    /');
+    expect(warning?.endsWith('\n    /')).toBe(true);
+  });
+
+  it('tells the user when the output overflowed its buffer', async () => {
+    flushWarnings();
+    await fs.mkdir(path.join(root, 'a'), { recursive: true });
+
+    await runFind([root, '-type', 'd', '-print0'], undefined, 1);
+
+    expect(flushWarnings().join('\n')).toContain('stopped early');
+  });
+
+  it('tells the user when find was killed by something else', async () => {
+    flushWarnings();
+
+    await runFind([root, '-maxdepth', '0', '-exec', 'sh', '-c', 'kill -KILL $PPID', ';']);
+
+    expect(flushWarnings().join('\n')).toContain('stopped early');
   });
 
   it('says nothing when the search finishes', async () => {

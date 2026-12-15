@@ -12,18 +12,26 @@ export type FindRunner = (args: string[]) => Promise<string>;
 const FIND_TIMEOUT_MS = 10 * 60_000;
 
 // No shell, so a path cannot be reinterpreted. find exits 1 when it meets an unreadable directory
-// but still prints the rest; on a timeout or a full buffer the output is cut, which parseRecords
-// handles by dropping the unterminated tail, and the user is told that the search stopped early.
-export async function runFind(args: string[], timeout = FIND_TIMEOUT_MS): Promise<string> {
+// but still prints the rest; on a timeout, a full buffer or any signal the output is cut, which
+// parseRecords handles by dropping the unterminated tail, and the user is told that the search stopped early.
+export async function runFind(
+  args: string[],
+  timeout = FIND_TIMEOUT_MS,
+  maxBuffer = 64 * 1024 * 1024,
+): Promise<string> {
   try {
-    const { stdout } = await execFileAsync('find', args, {
-      timeout,
-      maxBuffer: 64 * 1024 * 1024,
-    });
+    const { stdout } = await execFileAsync('find', args, { timeout, maxBuffer });
     return stdout;
   } catch (err) {
-    const { stdout, killed, code } = err as { stdout?: string; killed?: boolean; code?: unknown };
-    if (killed || code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') addSearchCutWarning(args[0] ?? '');
+    const { stdout, killed, signal, code } = err as {
+      stdout?: string;
+      killed?: boolean;
+      signal?: string | null;
+      code?: unknown;
+    };
+    if (killed || signal || code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
+      addSearchCutWarning(args[0] ?? '');
+    }
     return stdout ?? '';
   }
 }

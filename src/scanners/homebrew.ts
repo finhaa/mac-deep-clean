@@ -40,10 +40,17 @@ export class HomebrewScanner extends BaseScanner {
         result.freed += r.size;
         continue;
       }
+      const cache = await run(asInvokingUser('brew --cache'), { timeout: 5000 });
+      const cachePath = cache.stdout.trim();
+      if (cache.code !== 0 || !cachePath) {
+        addFailure(result, 'brew --cache', new Error(cache.stderr.trim() || 'no cache path'));
+        continue;
+      }
+      const before = await getSize(cachePath);
       const { code, stderr } = await run(asInvokingUser('brew cleanup -s --prune=all'), {
         timeout: 120_000,
       });
-      if (code === 0) result.freed += r.size;
+      if (code === 0) result.freed += Math.max(0, before - (await getSize(cachePath)));
       else addFailure(result, 'brew cleanup', new IncompleteRemovalError(stderr));
     }
     return result;

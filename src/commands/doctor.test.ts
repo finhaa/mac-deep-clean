@@ -20,9 +20,11 @@ vi.mock('../utils/fs.js', () => ({
   getSize: vi.fn(async () => 0),
 }));
 
+import { runScanners } from '../runner.js';
 import type { ScannerReport } from '../types.js';
 import { run } from '../utils/exec.js';
 import { getSize, pathExists } from '../utils/fs.js';
+import { addSearchCutWarning } from '../utils/warnings.js';
 import { doctorCommand } from './doctor.js';
 
 const GB = 1024 ** 3;
@@ -66,6 +68,16 @@ afterEach(() => {
 });
 
 describe('doctorCommand', () => {
+  it('prints the warnings the scanners raised, such as a search that stopped early', async () => {
+    vi.mocked(runScanners).mockImplementationOnce(async () => {
+      addSearchCutWarning('/x/code');
+      return [];
+    });
+    await doctorCommand();
+    expect(output).toContain('stopped early');
+    expect(output).toContain('/x/code');
+  });
+
   it('neither recommends nor totals an item this tool cannot clean', async () => {
     state.reports = [
       report('docker', 'Docker VM disk', 20 * GB, false),

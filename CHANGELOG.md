@@ -256,7 +256,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `purge --path ~/code/_archive` found none of the 186
   `node_modules` folders under it, all of them deeper than that.
   The search never looks inside a match or a `.git` folder, waits up to 10 minutes per root instead
-  of 60 seconds, and adds a warning naming the root when it stops early.
+  of 60 seconds, and adds a warning naming the root when it stops early. `purge` prints the
+  warnings its search raised right after the search, so they show before it asks or deletes and also
+  when it finds nothing. `doctor` now prints the warnings its scanners raised; it printed none before.
 
 ### Safety
 

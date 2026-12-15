@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   results: [] as unknown[],
   scanners: [] as { searchRoots: string[] | null; excludeRoots: string[]; scan: () => unknown }[],
   rm: undefined as unknown,
+  duringScan: undefined as (() => void) | undefined,
 }));
 const spin = vi.hoisted(() => ({ succeeded: [] as string[] }));
 
@@ -40,6 +41,7 @@ vi.mock('../scanners/project-artifacts.js', async (importOriginal) => {
       state.scanners.push(this);
     }
     async scan() {
+      state.duringScan?.();
       return state.results;
     }
   }
@@ -50,7 +52,7 @@ import { checkbox, confirm } from '@inquirer/prompts';
 import { setTerminal } from '../testing/terminal.js';
 import type { ScanResult } from '../types.js';
 import { truncate } from '../utils/format.js';
-import { addAppManagementWarning } from '../utils/warnings.js';
+import { addAppManagementWarning, addSearchCutWarning } from '../utils/warnings.js';
 import { purgeCommand } from './purge.js';
 
 const art = (p: string): ScanResult => ({
@@ -69,6 +71,7 @@ const VENV = '/tmp/mdc-wiring/app/.venv';
 beforeEach(() => {
   state.results = [art(NODE_MODULES), art(VENV)];
   state.scanners.length = 0;
+  state.duringScan = undefined;
   rm().mockClear();
   vi.mocked(checkbox).mockClear();
   vi.mocked(confirm).mockClear();
@@ -135,6 +138,29 @@ describe('purgeCommand --yes', () => {
     expect(printed).toContain('1 warning(s)');
     expect(printed).toContain('App Management');
     expect(printed.indexOf('App Management')).toBeGreaterThan(printed.indexOf('1 warning(s)'));
+  });
+
+  it('says the search stopped early even when it found nothing', async () => {
+    state.results = [];
+    state.duringScan = () => addSearchCutWarning('/tmp/mdc-wiring');
+    await purgeCommand({ yes: true });
+    const printed = vi
+      .mocked(console.log)
+      .mock.calls.map((c) => c.join(' '))
+      .join('\n');
+    expect(printed).toContain('stopped early');
+    expect(printed).toContain('/tmp/mdc-wiring');
+  });
+
+  it('says the search stopped early before it asks or deletes', async () => {
+    state.duringScan = () => addSearchCutWarning('/tmp/mdc-wiring');
+    await purgeCommand({ yes: true });
+    const printed = vi
+      .mocked(console.log)
+      .mock.calls.map((c) => c.join(' '))
+      .join('\n');
+    expect(printed).toContain('stopped early');
+    expect(printed.indexOf('stopped early')).toBeLessThan(printed.indexOf('Selected:'));
   });
 
   it('deletes nothing when the scan finds nothing', async () => {

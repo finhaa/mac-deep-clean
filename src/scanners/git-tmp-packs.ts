@@ -7,7 +7,6 @@ import { resolveDeletionTarget } from '../utils/fs.js';
 import { BaseScanner } from './base-scanner.js';
 import { resolveSearchRoots } from './project-artifacts.js';
 
-const MAX_DEPTH = 5;
 const MIN_SIZE = 10 * 1024 * 1024;
 const MIN_AGE_MS = 10 * 60_000;
 const PACK_DIR = path.join('objects', 'pack');
@@ -41,7 +40,7 @@ export class GitTmpPacksScanner extends BaseScanner {
   async scan(): Promise<ScanResult[]> {
     const results: ScanResult[] = [];
     for (const root of await resolveSearchRoots(this.searchRoots)) {
-      for (const dir of await findDirsNamed(root, ['node_modules', '.git'], MAX_DEPTH)) {
+      for (const dir of await findDirsNamed(root, ['node_modules', '.git'])) {
         if (path.basename(dir) !== '.git') continue;
         results.push(...(await this.leaksIn(path.join(dir, PACK_DIR))));
       }

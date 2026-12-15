@@ -251,6 +251,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Without a terminal, `clean --dry-run` and `purge --dry-run` preview what `--yes` would pick instead
   of waiting at a prompt, and a run with neither flag stops with one line and exit code 1. Ctrl+C at a
   prompt prints `Cancelled.` and exits 130, with no stack trace.
+- `purge`, `scan` and `clean` find build artifacts (`node_modules`, `.venv`, `target`, ...) and
+  leaked `tmp_pack_*` files at any depth below a project root; they stopped five levels down, so
+  `purge --path ~/code/_archive` found none of the 186
+  `node_modules` folders under it, all of them deeper than that.
+  The search never looks inside a match or a `.git` folder, waits up to 10 minutes per root instead
+  of 60 seconds, and adds a warning naming the root when it stops early.
 
 ### Safety
 

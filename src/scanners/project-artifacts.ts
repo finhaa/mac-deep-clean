@@ -50,8 +50,6 @@ const ARTIFACT_DIRS = [
   '.gradle',
 ];
 
-const MAX_DEPTH = 5;
-
 // Installs whose files a package manager may share with its store, so a delete can give back less.
 const SHARES_FILES = new Set(['node_modules', '.venv', 'venv']);
 
@@ -80,7 +78,7 @@ export class ProjectArtifactsScanner extends BaseScanner {
     const results: ScanResult[] = [];
 
     for (const root of roots) {
-      for (const target of await findDirsNamed(root, ARTIFACT_DIRS, MAX_DEPTH)) {
+      for (const target of await findDirsNamed(root, ARTIFACT_DIRS)) {
         if (await isInsideLinkedWorktree(target, root)) continue;
         if (await isExcluded(target, skip)) continue;
         if (!(await looksLikeBuildArtifact(target))) continue;

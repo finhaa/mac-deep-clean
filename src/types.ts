@@ -51,11 +51,14 @@ export interface ScannerReport {
 
 export interface CleanResult {
   /**
-   * Bytes booked for the removals that did not fail; a docker, brew or simctl run that succeeds books
-   * the size the scan measured, even when it removed less.
+   * Bytes booked for the removals that did not fail. A cleanup run through a command books what it
+   * removed: the shrink of the folder it cleans (brew, simctl, Temp Files) or what docker says it
+   * reclaimed. A dry run books the scanned size.
    */
   freed: number;
   errors: string[];
+  /** True when `freed` was measured on disk after a real cleanup, so it is no upper bound. */
+  measured?: boolean;
   /** How many items a removal started on and did not finish; absent when none. */
   incomplete?: number;
 }

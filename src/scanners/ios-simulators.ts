@@ -6,6 +6,8 @@ import { HOME } from '../utils/paths.js';
 import { IncompleteRemovalError, addFailure, addResult } from '../utils/removal.js';
 import { BaseScanner } from './base-scanner.js';
 
+const DEVICES_ROOT = path.join(HOME, 'Library/Developer/CoreSimulator/Devices');
+
 // Command Line Tools ship xcrun without simctl, so xcrun alone does not mean the cleanup can run. Without a
 // developer folder /usr/bin/xcrun is a stub that can raise the tools install dialog, so it is not called.
 async function simctlRuns(): Promise<boolean> {
@@ -26,9 +28,8 @@ export class IosSimulatorsScanner extends BaseScanner {
     const results: ScanResult[] = [];
 
     if (await simctlRuns()) {
-      const devicesRoot = path.join(HOME, 'Library/Developer/CoreSimulator/Devices');
-      if (await pathExists(devicesRoot)) {
-        const size = await getSize(devicesRoot);
+      if (await pathExists(DEVICES_ROOT)) {
+        const size = await getSize(DEVICES_ROOT);
         if (size > 0) {
           results.push({
             path: 'xcrun:simctl:unavailable',
@@ -82,17 +83,21 @@ export class IosSimulatorsScanner extends BaseScanner {
 
     for (const r of results) {
       if (r.path === 'xcrun:simctl:unavailable') {
-        if (!dryRun) {
-          const { code, stderr } = await run(asInvokingUser('xcrun simctl delete unavailable'), {
-            timeout: 60_000,
-          });
-          if (code !== 0) {
-            const failure = new IncompleteRemovalError(stderr.trim());
-            addFailure(result, 'simctl delete unavailable', failure);
-            continue;
-          }
+        if (dryRun) {
+          result.freed += r.size;
+          continue;
         }
-        result.freed += r.size;
+        const before = await getSize(DEVICES_ROOT);
+        const { code, stderr } = await run(asInvokingUser('xcrun simctl delete unavailable'), {
+          timeout: 60_000,
+        });
+        if (code !== 0) {
+          const failure = new IncompleteRemovalError(stderr.trim());
+          addFailure(result, 'simctl delete unavailable', failure);
+          continue;
+        }
+        result.freed += Math.max(0, before - (await getSize(DEVICES_ROOT)));
+        result.measured = true;
       } else {
         addResult(result, await super.clean([r], dryRun));
       }

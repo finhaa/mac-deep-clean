@@ -9,7 +9,7 @@ vi.mock('../utils/exec.js', async (importOriginal) => ({
 import type { ScannerReport } from '../types.js';
 import { commandExists, run } from '../utils/exec.js';
 import { autoSelect } from '../utils/selection.js';
-import { DockerScanner, reclaimableBytes, unusedAnonymousVolumes } from './docker.js';
+import { DockerScanner, prunedBytes, reclaimableBytes, unusedAnonymousVolumes } from './docker.js';
 
 const DF = `TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
 Images          10        2         5GB       3GB (60%)
@@ -32,12 +32,18 @@ Build Cache     162       0         7.864GB   7.864GB
 
 describe('reclaimableBytes', () => {
   it('counts a row whose reclaimable size has no percentage, like the real build cache row', () => {
-    expect(reclaimableBytes(REAL_DF)).toBe(Math.round(7.864 * 1024 ** 3));
+    expect(reclaimableBytes(REAL_DF)).toBe(7.864e9);
   });
 
   it('reads the reclaimable column of the tab format used by the scan', () => {
     const tabs = 'Images\t5GB\t3GB (60%)\nBuild Cache\t2GB\t1GB\nLocal Volumes\t20GB\t15GB (75%)';
-    expect(reclaimableBytes(tabs)).toBe(4 * 1024 ** 3);
+    expect(reclaimableBytes(tabs)).toBe(4e9);
+  });
+
+  it('reads sizes in the decimal units docker prints, kB included', () => {
+    expect(reclaimableBytes('Images\t5GB\t1.5GB (30%)\nContainers\t9kB\t632.1kB')).toBe(
+      1.5e9 + 632_100,
+    );
   });
 
   it('is zero when nothing is reclaimable', () => {
@@ -45,7 +51,23 @@ describe('reclaimableBytes', () => {
   });
 
   it('leaves volumes out, since the prune never touches them', () => {
-    expect(reclaimableBytes(DF)).toBe(4 * 1024 ** 3 + 50 * 1024 ** 2);
+    expect(reclaimableBytes(DF)).toBe(4e9 + 50e6);
+  });
+});
+
+describe('prunedBytes', () => {
+  it('reads the decimal size docker prints, kB included, rounded to a byte', () => {
+    expect(prunedBytes('Total reclaimed space: 632.1kB\n')).toBe(632_100);
+    expect(prunedBytes('Total reclaimed space: 1.2345kB')).toBe(1235);
+    expect(prunedBytes('Total reclaimed space: 2.5GB')).toBe(2.5e9);
+  });
+
+  it('takes the last total when docker prints more than one', () => {
+    expect(prunedBytes('Total reclaimed space: 1GB\nTotal reclaimed space: 3GB\n')).toBe(3e9);
+  });
+
+  it('reads only a line that starts with the total, never an image name that holds it', () => {
+    expect(prunedBytes('deleted: my-Total reclaimed space: 9GB\n')).toBe(0);
   });
 });
 
@@ -68,7 +90,7 @@ describe('DockerScanner.scan', () => {
     );
     expect(dfCalls).toHaveLength(1);
     const system = results.find((r) => r.path === 'docker:system');
-    expect(system?.size).toBe(Math.round(7.864 * 1024 ** 3));
+    expect(system?.size).toBe(7.864e9);
     expect(system?.irreversible).toBe(true);
   });
 });
@@ -122,9 +144,7 @@ const offered = (...volumes: unknown[]) => unusedAnonymousVolumes(df(...volumes)
 
 describe('unusedAnonymousVolumes', () => {
   it('keeps only unused anonymous volumes with a size, never a named one', () => {
-    expect(unusedAnonymousVolumes(DF_JSON)).toEqual([
-      { name: 'a1b2', size: Math.round(713.7 * 1024 ** 2) },
-    ]);
+    expect(unusedAnonymousVolumes(DF_JSON)).toEqual([{ name: 'a1b2', size: 713.7e6 }]);
   });
 
   it('is empty for output it cannot read', () => {
@@ -157,9 +177,9 @@ describe('unusedAnonymousVolumes', () => {
   it('reads the units docker prints, kB and KB included, and skips a size it cannot read', () => {
     const size = (s: unknown) => unusedAnonymousVolumes(df(vol({ Size: s }))).map((v) => v.size);
     expect([size('512kB'), size('512KB'), size('1.5GB')]).toEqual([
-      [524288],
-      [524288],
-      [1610612736],
+      [512_000],
+      [512_000],
+      [1_500_000_000],
     ]);
     expect(
       ['N/A', undefined, 12, '0B', '~1MB', '1MB!', '1MB (shared)'].map((s) => size(s)),
@@ -215,7 +235,7 @@ describe('DockerScanner anonymous volumes', () => {
     expect(items).toHaveLength(2);
     expect(items[0]).toMatchObject({
       path: 'docker:volume:aaaa',
-      size: 1024 ** 3,
+      size: 1e9,
       risk: 'risky',
       irreversible: true,
       byHand: true,
@@ -223,7 +243,7 @@ describe('DockerScanner anonymous volumes', () => {
     });
     expect(items[1]).toMatchObject({
       path: 'docker:volume:bbbb',
-      size: 2 * 1024 ** 3,
+      size: 2e9,
       risk: 'risky',
       irreversible: true,
       byHand: true,

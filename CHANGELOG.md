@@ -55,6 +55,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `clean` no longer reports the scanned size as freed for Homebrew, unavailable simulators and the
+  Docker prune. It books how much the Homebrew download cache and the CoreSimulator `Devices` folder
+  shrank, and the `Total reclaimed space` that `docker system prune` prints. A Homebrew cleanup whose
+  cache path `brew --cache` no longer gives is not run. A freed size that was measured (these two and
+  Temp Files) no longer says `up to`.
+- Docker sizes are read in the decimal units docker prints: `1GB` used to count as 1,073,741,824 bytes,
+  about 7% more than docker meant.
 - `purge` (and the `project-artifacts` category) no longer offers the `node_modules` folders inside a
   pnpm store (`<store>/v<N>/links/...`), which installed projects link into: deleting one broke them.
 - `clean` no longer deletes a pnpm store that has a `v<N>/links` folder (pnpm's global virtual store): it is

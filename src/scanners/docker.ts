@@ -6,12 +6,13 @@ import { HOME } from '../utils/paths.js';
 import { IncompleteRemovalError, addFailure } from '../utils/removal.js';
 import { BaseScanner } from './base-scanner.js';
 
+// docker prints sizes in decimal units (kB, MB, GB), as its own docs show ("632.1 kB").
 const SIZE_MULTIPLIERS: Record<string, number> = {
   B: 1,
-  KB: 1024,
-  MB: 1024 ** 2,
-  GB: 1024 ** 3,
-  TB: 1024 ** 4,
+  KB: 1e3,
+  MB: 1e6,
+  GB: 1e9,
+  TB: 1e12,
 };
 
 function toBytes(value: string, unit: string): number {
@@ -28,6 +29,15 @@ export function reclaimableBytes(dfOutput: string): number {
     total += toBytes(match[1]!, match[2]!);
   }
   return Math.round(total);
+}
+
+/** What `docker system prune` says it removed: its last "Total reclaimed space" line, or 0 without one. */
+export function prunedBytes(pruneOutput: string): number {
+  const lines = [
+    ...pruneOutput.matchAll(/^Total reclaimed space:\s*(\d+(?:\.\d+)?)\s*(B|KB|MB|GB|TB)\s*$/gim),
+  ];
+  const last = lines.at(-1);
+  return last ? Math.round(toBytes(last[1]!, last[2]!)) : 0;
 }
 
 const VOLUME_PREFIX = 'docker:volume:';
@@ -137,16 +147,18 @@ export class DockerScanner extends BaseScanner {
 
     for (const r of results) {
       if (r.path === 'docker:system') {
-        if (!dryRun) {
-          const { code, stderr } = await run('docker system prune -a -f', {
-            timeout: 120_000,
-          });
-          if (code !== 0) {
-            addFailure(result, 'docker prune', new IncompleteRemovalError(stderr));
-            continue;
-          }
+        if (dryRun) {
+          result.freed += r.size;
+          continue;
         }
-        result.freed += r.size;
+        const { stdout, code, stderr } = await run('docker system prune -a -f', {
+          timeout: 120_000,
+        });
+        if (code !== 0) {
+          addFailure(result, 'docker prune', new IncompleteRemovalError(stderr));
+          continue;
+        }
+        result.freed += prunedBytes(stdout);
       } else if (r.path.startsWith(VOLUME_PREFIX)) {
         const name = r.path.slice(VOLUME_PREFIX.length);
         if (!dryRun) {

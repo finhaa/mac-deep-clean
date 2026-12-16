@@ -51,6 +51,14 @@ async function put(rel: string, size: number): Promise<string> {
   return dir;
 }
 
+/** Every command answers `answer`; `command` also leaves `dir` at `after` bytes, as a real cleanup would. */
+function shrinkOn(command: string, dir: string, after: number, answer = ok()): void {
+  runMock.mockImplementation(async (c: string) => {
+    if (c === command) h.sizes.set(dir, after);
+    return c === command ? ok() : answer;
+  });
+}
+
 beforeEach(async () => {
   runMock.mockReset();
   existsMock.mockReset();
@@ -94,18 +102,51 @@ describe('HomebrewScanner', () => {
     expect(await new HomebrewScanner().scan()).toEqual([]);
   });
 
-  it('runs brew cleanup for real, counts the size as freed and reports a failure', async () => {
-    runMock.mockResolvedValueOnce(ok());
-    const done = await new HomebrewScanner().clean([item('brew:cleanup')]);
-    expect(commands()).toEqual(['brew cleanup -s --prune=all']);
-    expect(done).toEqual({ freed: 5 * MB, errors: [] });
+  it('runs brew cleanup for real, books what left the cache and reports a failure', async () => {
+    const cache = await put('brew-cache', 12 * MB);
+    shrinkOn('brew cleanup -s --prune=all', cache, 9 * MB, ok(cache));
+    const done = await new HomebrewScanner().clean([item('brew:cleanup', 12 * MB)]);
+    expect(commands()).toEqual(['brew --cache', 'brew cleanup -s --prune=all']);
+    expect(done).toEqual({ freed: 3 * MB, errors: [], measured: true });
 
-    runMock.mockResolvedValueOnce(fail('no space'));
+    runMock.mockReset();
+    runMock.mockResolvedValueOnce(ok(cache)).mockResolvedValueOnce(fail('no space'));
     const failed = await new HomebrewScanner().clean([item('brew:cleanup')]);
     expect(failed.freed).toBe(0);
     expect(failed.errors[0]).toContain('no space');
     expect(failed.errors[0]).toContain('not fully removed (some files may be gone)');
     expect(failed.incomplete).toBe(1);
+  });
+
+  it('books nothing when brew cleanup leaves the cache as big as it was', async () => {
+    const cache = await put('brew-cache', 12 * MB);
+    runMock.mockResolvedValueOnce(ok(`${cache}\n`)).mockResolvedValueOnce(ok());
+    const { freed } = await new HomebrewScanner().clean([item('brew:cleanup', 12 * MB)]);
+    expect(freed).toBe(0);
+  });
+
+  it('books nothing when the cache grew during the cleanup', async () => {
+    const cache = await put('brew-cache', 12 * MB);
+    shrinkOn('brew cleanup -s --prune=all', cache, 13 * MB, ok(cache));
+    expect((await new HomebrewScanner().clean([item('brew:cleanup', 12 * MB)])).freed).toBe(0);
+  });
+
+  it('runs no cleanup when brew --cache fails, even with a path printed', async () => {
+    const cache = await put('brew-cache', 12 * MB);
+    runMock.mockResolvedValueOnce({ stdout: cache, stderr: 'warning', code: 1 });
+    const { freed, errors } = await new HomebrewScanner().clean([item('brew:cleanup')]);
+    expect(commands()).toEqual(['brew --cache']);
+    expect(freed).toBe(0);
+    expect(errors[0]).toContain('warning');
+  });
+
+  it('runs no cleanup when brew no longer names its cache', async () => {
+    runMock.mockResolvedValueOnce(fail('brew broke'));
+    const { freed, errors, incomplete } = await new HomebrewScanner().clean([item('brew:cleanup')]);
+    expect(commands()).toEqual(['brew --cache']);
+    expect(freed).toBe(0);
+    expect(errors[0]).toContain('brew broke');
+    expect(incomplete).toBeUndefined();
   });
 
   it('runs nothing on a dry run', async () => {
@@ -195,16 +236,36 @@ describe('IosSimulatorsScanner', () => {
   });
 
   it('deletes unavailable simulators through simctl and DerivedData through the guard', async () => {
+    const sims = await put(devices, 9 * MB);
     const derived = await put('Library/Developer/Xcode/DerivedData', 3 * MB);
-    runMock.mockResolvedValue(ok());
-    const { freed, errors } = await new IosSimulatorsScanner().clean([
-      item('xcrun:simctl:unavailable', 2 * MB),
+    shrinkOn('xcrun simctl delete unavailable', sims, 7 * MB);
+    const { freed, errors, measured } = await new IosSimulatorsScanner().clean([
+      item('xcrun:simctl:unavailable', 9 * MB),
       item(derived, 3 * MB),
     ]);
     expect(commands()).toEqual(['xcrun simctl delete unavailable']);
     expect(errors).toEqual([]);
-    expect(freed).toBe(5 * MB);
+    expect(freed).toBe(2 * MB + 3 * MB);
+    expect(measured).toBe(true);
     await expect(fsp.stat(derived)).rejects.toThrow();
+  });
+
+  it('books nothing when the simulators grew during the delete', async () => {
+    const sims = await put(devices, 9 * MB);
+    shrinkOn('xcrun simctl delete unavailable', sims, 10 * MB);
+    const { freed } = await new IosSimulatorsScanner().clean([
+      item('xcrun:simctl:unavailable', 9 * MB),
+    ]);
+    expect(freed).toBe(0);
+  });
+
+  it('books nothing when no simulator was unavailable', async () => {
+    await put(devices, 9 * MB);
+    runMock.mockResolvedValue(ok());
+    const { freed } = await new IosSimulatorsScanner().clean([
+      item('xcrun:simctl:unavailable', 9 * MB),
+    ]);
+    expect(freed).toBe(0);
   });
 
   it('reports a simctl failure and does not count its size', async () => {
@@ -246,7 +307,7 @@ describe('DockerScanner', () => {
       ['docker:system', undefined],
       [path.join(h.home, 'Library/Containers/com.docker.docker/Data/vms'), false],
     ]);
-    expect(results[0]?.size).toBe(4 * 1024 ** 3);
+    expect(results[0]?.size).toBe(4e9);
   });
 
   it('reports no prune item when docker is not answering', async () => {
@@ -262,6 +323,23 @@ describe('DockerScanner', () => {
     const vm = await new DockerScanner().clean([item('/some/vms', 9)]);
     expect(vm.freed).toBe(0);
     expect(vm.errors[0]).toContain('skipped');
+  });
+
+  it('books the space the prune says it reclaimed, in decimal units, not the scanned size', async () => {
+    runMock.mockResolvedValueOnce(
+      ok('Deleted Images:\ndeleted: sha256:ab12\n\nTotal reclaimed space: 1.5GB\n'),
+    );
+    const { freed, errors } = await new DockerScanner().clean([item('docker:system', 4e9)]);
+    expect(commands()).toEqual(['docker system prune -a -f']);
+    expect(errors).toEqual([]);
+    expect(freed).toBe(1.5e9);
+  });
+
+  it('books nothing when the prune prints no reclaimed space', async () => {
+    runMock.mockResolvedValueOnce(ok('Total reclaimed space: 0B\n'));
+    expect((await new DockerScanner().clean([item('docker:system', 4e9)])).freed).toBe(0);
+    runMock.mockResolvedValueOnce(ok(''));
+    expect((await new DockerScanner().clean([item('docker:system', 4e9)])).freed).toBe(0);
   });
 
   it('reports a failed prune and does not count its size', async () => {

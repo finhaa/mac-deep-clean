@@ -585,6 +585,17 @@ describe('cleanCommand with a size a delete may not return in full', () => {
     expect(logged()).toContain('Done. Freed up to 2.0 KB (dry run)');
   });
 
+  it('drops the mark from a size the cleanup measured, since it is no bound', async () => {
+    only(shared('Homebrew cache')).clean.mockResolvedValue({
+      freed: 500,
+      errors: [],
+      measured: true,
+    } as never);
+    await cleanCommand({ yes: true });
+    expect(spin.succeeded).toContain('safe-cat: freed 500 B');
+    expect(logged()).toContain('Done. Freed 500 B');
+  });
+
   it('leaves exact sizes unmarked', async () => {
     await cleanCommand({ yes: true });
     expect([logged(), ...spin.succeeded].join('\n')).not.toContain('up to 1');

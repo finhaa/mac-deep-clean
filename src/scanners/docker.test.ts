@@ -9,7 +9,7 @@ vi.mock('../utils/exec.js', async (importOriginal) => ({
 import type { ScannerReport } from '../types.js';
 import { commandExists, run } from '../utils/exec.js';
 import { autoSelect } from '../utils/selection.js';
-import { DockerScanner, reclaimableBytes, unusedAnonymousVolumes } from './docker.js';
+import { DockerScanner, prunedBytes, reclaimableBytes, unusedAnonymousVolumes } from './docker.js';
 
 const DF = `TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
 Images          10        2         5GB       3GB (60%)
@@ -52,6 +52,22 @@ describe('reclaimableBytes', () => {
 
   it('leaves volumes out, since the prune never touches them', () => {
     expect(reclaimableBytes(DF)).toBe(4e9 + 50e6);
+  });
+});
+
+describe('prunedBytes', () => {
+  it('reads the decimal size docker prints, kB included, rounded to a byte', () => {
+    expect(prunedBytes('Total reclaimed space: 632.1kB\n')).toBe(632_100);
+    expect(prunedBytes('Total reclaimed space: 1.2345kB')).toBe(1235);
+    expect(prunedBytes('Total reclaimed space: 2.5GB')).toBe(2.5e9);
+  });
+
+  it('takes the last total when docker prints more than one', () => {
+    expect(prunedBytes('Total reclaimed space: 1GB\nTotal reclaimed space: 3GB\n')).toBe(3e9);
+  });
+
+  it('reads only a line that starts with the total, never an image name that holds it', () => {
+    expect(prunedBytes('deleted: my-Total reclaimed space: 9GB\n')).toBe(0);
   });
 });
 

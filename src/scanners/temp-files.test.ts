@@ -102,7 +102,7 @@ describe('TempFilesScanner', () => {
     await fs.utimes(oldFile, threeDaysAgo, threeDaysAgo);
 
     const scanner = new TempFilesScanner();
-    const { freed, errors } = await scanner.clean(
+    const { freed, errors, measured } = await scanner.clean(
       [
         {
           path: dir,
@@ -121,6 +121,7 @@ describe('TempFilesScanner', () => {
     await expect(fs.stat(newFile)).resolves.toBeDefined();
     expect(freed).toBeGreaterThan(0);
     expect(freed).toBeLessThan(50_000);
+    expect(measured).toBe(true);
   });
 
   it('deletes nothing on a dry run and reports the planned size', async () => {
@@ -136,9 +137,10 @@ describe('TempFilesScanner', () => {
       category: 'temp-files',
       risk: 'moderate' as const,
     };
-    const { freed, errors } = await new TempFilesScanner().clean([result], true);
+    const { freed, errors, measured } = await new TempFilesScanner().clean([result], true);
     expect(errors).toEqual([]);
     expect(freed).toBe(4242);
+    expect(measured).toBeUndefined();
     await expect(fs.stat(oldFile)).resolves.toBeDefined();
   });
 

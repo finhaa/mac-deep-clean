@@ -105,8 +105,9 @@ What `clean` reports as freed by a cleanup command is measured, not the scanned 
 how much the download cache shrank (old formula versions that `brew cleanup` also removes are not
 counted), for unavailable simulators how much `~/Library/Developer/CoreSimulator/Devices` shrank, and for
 the Docker prune the `Total reclaimed space` docker prints. Docker sizes are read in the decimal units
-docker uses (1 GB is 1,000,000,000 bytes). Docker Desktop frees that space inside its VM; the Mac may get
-it back a few minutes later.
+docker uses (1 GB is 1,000,000,000 bytes). With Docker Desktop that space is freed inside its VM disk,
+which the Mac does not always get back (see the Docker VM disk item). A size that was measured shows no
+`up to`.
 
 A failed removal is not counted as freed. When a folder removal or a cleanup command
 (`docker system prune`, `brew cleanup`, `simctl delete`, the Temp Files `find`) fails partway,

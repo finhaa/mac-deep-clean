@@ -72,6 +72,7 @@ export class TempFilesScanner extends BaseScanner {
         );
         if (code !== 0) throw new IncompleteRemovalError(stderr.trim() || `find exited ${code}`);
         result.freed += Math.max(0, before - (await getSize(r.path)));
+        result.measured = true;
       } catch (err) {
         addFailure(result, r.path, err);
       }

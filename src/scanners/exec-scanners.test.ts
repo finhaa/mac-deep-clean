@@ -107,7 +107,7 @@ describe('HomebrewScanner', () => {
     shrinkOn('brew cleanup -s --prune=all', cache, 9 * MB, ok(cache));
     const done = await new HomebrewScanner().clean([item('brew:cleanup', 12 * MB)]);
     expect(commands()).toEqual(['brew --cache', 'brew cleanup -s --prune=all']);
-    expect(done).toEqual({ freed: 3 * MB, errors: [] });
+    expect(done).toEqual({ freed: 3 * MB, errors: [], measured: true });
 
     runMock.mockReset();
     runMock.mockResolvedValueOnce(ok(cache)).mockResolvedValueOnce(fail('no space'));
@@ -123,6 +123,21 @@ describe('HomebrewScanner', () => {
     runMock.mockResolvedValueOnce(ok(`${cache}\n`)).mockResolvedValueOnce(ok());
     const { freed } = await new HomebrewScanner().clean([item('brew:cleanup', 12 * MB)]);
     expect(freed).toBe(0);
+  });
+
+  it('books nothing when the cache grew during the cleanup', async () => {
+    const cache = await put('brew-cache', 12 * MB);
+    shrinkOn('brew cleanup -s --prune=all', cache, 13 * MB, ok(cache));
+    expect((await new HomebrewScanner().clean([item('brew:cleanup', 12 * MB)])).freed).toBe(0);
+  });
+
+  it('runs no cleanup when brew --cache fails, even with a path printed', async () => {
+    const cache = await put('brew-cache', 12 * MB);
+    runMock.mockResolvedValueOnce({ stdout: cache, stderr: 'warning', code: 1 });
+    const { freed, errors } = await new HomebrewScanner().clean([item('brew:cleanup')]);
+    expect(commands()).toEqual(['brew --cache']);
+    expect(freed).toBe(0);
+    expect(errors[0]).toContain('warning');
   });
 
   it('runs no cleanup when brew no longer names its cache', async () => {
@@ -224,14 +239,24 @@ describe('IosSimulatorsScanner', () => {
     const sims = await put(devices, 9 * MB);
     const derived = await put('Library/Developer/Xcode/DerivedData', 3 * MB);
     shrinkOn('xcrun simctl delete unavailable', sims, 7 * MB);
-    const { freed, errors } = await new IosSimulatorsScanner().clean([
+    const { freed, errors, measured } = await new IosSimulatorsScanner().clean([
       item('xcrun:simctl:unavailable', 9 * MB),
       item(derived, 3 * MB),
     ]);
     expect(commands()).toEqual(['xcrun simctl delete unavailable']);
     expect(errors).toEqual([]);
     expect(freed).toBe(2 * MB + 3 * MB);
+    expect(measured).toBe(true);
     await expect(fsp.stat(derived)).rejects.toThrow();
+  });
+
+  it('books nothing when the simulators grew during the delete', async () => {
+    const sims = await put(devices, 9 * MB);
+    shrinkOn('xcrun simctl delete unavailable', sims, 10 * MB);
+    const { freed } = await new IosSimulatorsScanner().clean([
+      item('xcrun:simctl:unavailable', 9 * MB),
+    ]);
+    expect(freed).toBe(0);
   });
 
   it('books nothing when no simulator was unavailable', async () => {

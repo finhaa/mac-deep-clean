@@ -57,6 +57,8 @@ export interface CleanResult {
    */
   freed: number;
   errors: string[];
+  /** True when `freed` was measured on disk after a real cleanup, so it is no upper bound. */
+  measured?: boolean;
   /** How many items a removal started on and did not finish; absent when none. */
   incomplete?: number;
 }

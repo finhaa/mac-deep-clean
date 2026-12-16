@@ -159,7 +159,7 @@ async function executeCleanup(selected: ScanResult[], dryRun: boolean): Promise<
     try {
       const result = await scanner.clean(items, dryRun);
       addResult(total, result);
-      const atMost = anyAtMost(items);
+      const atMost = !result.measured && anyAtMost(items);
       totalAtMost ||= atMost && result.freed > 0;
       spinner[result.incomplete ? 'warn' : 'succeed'](
         `${scanner.name}: ${removalSummary(result, `freed ${markAtMost(result.freed, atMost)}`)}`,

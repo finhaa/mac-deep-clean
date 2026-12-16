@@ -97,6 +97,7 @@ export class IosSimulatorsScanner extends BaseScanner {
           continue;
         }
         result.freed += Math.max(0, before - (await getSize(DEVICES_ROOT)));
+        result.measured = true;
       } else {
         addResult(result, await super.clean([r], dryRun));
       }

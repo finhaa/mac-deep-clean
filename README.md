@@ -39,7 +39,7 @@ mac-deep-clean scan --deep        # Also report Electron app state folders (risk
 mac-deep-clean clean              # Interactive cleanup (needs a terminal)
 mac-deep-clean clean --dry-run    # Preview only, no deletions; without a terminal it previews what --yes picks
 mac-deep-clean clean --risky      # Include risky categories and items (docker, APFS snapshots; Electron state also needs --deep)
-mac-deep-clean clean --yes        # Non-interactive; selects only safe items unless you add --risky or --category (see What `clean` picks below); .venv/venv and the pre-commit caches always left to the picker
+mac-deep-clean clean --yes        # Non-interactive; selects only safe items unless you add --risky or --category (see What `clean` picks below); .venv/venv and the pre-commit, Poetry and Deno caches always left to the picker
 mac-deep-clean clean --category docker
 mac-deep-clean doctor             # Full diagnostic with recommendations
 mac-deep-clean purge              # Walk dev roots, delete node_modules/.venv/target/... (needs a terminal)
@@ -68,10 +68,11 @@ pick, and with neither they print one line, exit 1 and delete nothing. Ctrl+C at
   `--category electron`, and `--yes` picks them only with `--category electron`.
 - With `--yes` only safe items are picked unless you pass `--risky` or name a `--category`. `--yes --risky` adds
   the moderate and risky ones except the irreversible items, and `--yes --category <name>` picks every item of
-  that category, irreversible ones too. `.venv` and `venv` folders and the pre-commit caches are never picked
+  that category, irreversible ones too. `.venv` and `venv` folders and the pre-commit, Poetry and Deno caches are never picked
   by `--yes`, not even with `--category project-artifacts` or `--category dev-cache`, and neither are local
   test databases, nor unused anonymous Docker volumes, not even with `--category test-databases` or
-  `--category docker`. The pre-commit caches
+  `--category docker`. Poetry's cache (`~/Library/Caches/pypoetry`) also holds the virtualenvs of its
+  projects, and Deno's (`~/Library/Caches/deno`) what programs keep in `localStorage`. The pre-commit caches
   (`~/.cache/pre-commit` and `~/Library/Caches/pre-commit`) also hold pre-commit's `patch*` backups of unstaged
   changes.
 

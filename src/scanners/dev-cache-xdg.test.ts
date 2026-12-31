@@ -132,6 +132,30 @@ describe('the pre-commit caches', () => {
   });
 });
 
+describe('caches that hold more than a cache', () => {
+  const KEPT = [
+    ['Library/Caches/pypoetry', 'virtualenvs/app-py3.12', 'virtualenvs'],
+    ['Library/Caches/deno', 'location_data/abc', 'localStorage'],
+  ] as const;
+
+  it.each(KEPT)('offers %s for a pick by hand and says why', async (rel, inside, why) => {
+    await cache(path.join(rel, inside));
+    const [result] = await scanned();
+    expect(result).toMatchObject({ rel, risk: 'moderate', byHand: true });
+    expect(result?.description).toContain(why);
+  });
+
+  it.each(UNATTENDED)('survive clean %s', async (_name, options) => {
+    for (const [rel, inside] of KEPT) await cache(path.join(rel, inside));
+    await cache('.npm/_cacache');
+
+    await cleanCommand({ ...options });
+
+    expect(fs.existsSync(home('.npm/_cacache'))).toBe(false);
+    for (const [rel, inside] of KEPT) expect(fs.existsSync(home(rel, inside, 'blob'))).toBe(true);
+  });
+});
+
 describe('the uv cache', () => {
   it.each(UV)('lists %s with its size and the command that clears it', async (rel) => {
     await cache(rel);

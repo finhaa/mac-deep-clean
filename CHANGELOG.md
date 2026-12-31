@@ -55,6 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `clean --yes` no longer deletes `~/Library/Caches/pypoetry` and `~/Library/Caches/deno`. The first holds
+  the virtualenvs of Poetry's projects, the second the `localStorage` and KV data of Deno programs. Both
+  are picked by hand only, like the pre-commit caches.
 - `clean` no longer reports the scanned size as freed for Homebrew, unavailable simulators and the
   Docker prune. It books how much the Homebrew download cache and the CoreSimulator `Devices` folder
   shrank, and the `Total reclaimed space` that `docker system prune` prints. A Homebrew cleanup whose

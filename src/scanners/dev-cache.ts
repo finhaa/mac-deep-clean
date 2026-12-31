@@ -11,6 +11,18 @@ const PRE_COMMIT = {
   description: "Also holds pre-commit's patch* backups of unstaged changes; --yes never removes it",
 } as const;
 
+const POETRY = {
+  risk: 'moderate',
+  byHand: true,
+  description: "Also holds the virtualenvs of Poetry's projects; --yes never removes it",
+} as const;
+
+const DENO = {
+  risk: 'moderate',
+  byHand: true,
+  description: 'Also holds the localStorage and KV data of Deno programs; --yes never removes it',
+} as const;
+
 const PNPM_LINKED =
   'Projects link into its links folder; run `pnpm store prune` to trim it, mac-deep-clean never deletes it';
 
@@ -35,7 +47,7 @@ export class DevCacheScanner extends BaseScanner {
       { rel: '.gradle/caches', label: 'Gradle caches' },
       { rel: '.m2/repository', label: 'Maven repository', risk: 'moderate' },
       { rel: 'Library/Caches/pip', label: 'pip cache' },
-      { rel: 'Library/Caches/pypoetry', label: 'Poetry cache' },
+      { rel: 'Library/Caches/pypoetry', label: 'Poetry cache', ...POETRY },
       ...UV_CACHE_DIRS.map((rel) => ({
         rel,
         label: `uv cache (~/${rel})`,
@@ -43,7 +55,7 @@ export class DevCacheScanner extends BaseScanner {
         cleanable: false,
       })),
       { rel: '.bun/install/cache', label: 'Bun cache', atMost: true },
-      { rel: 'Library/Caches/deno', label: 'Deno cache' },
+      { rel: 'Library/Caches/deno', label: 'Deno cache', ...DENO },
       { rel: 'Library/Caches/CocoaPods', label: 'CocoaPods cache' },
       { rel: '.cocoapods/repos', label: 'CocoaPods repos', risk: 'moderate' },
       { rel: 'Library/Caches/pre-commit', label: 'pre-commit cache', ...PRE_COMMIT },

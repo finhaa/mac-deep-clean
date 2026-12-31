@@ -39,7 +39,7 @@ mac-deep-clean scan --deep        # Also report Electron app state folders (risk
 mac-deep-clean clean              # Interactive cleanup (needs a terminal)
 mac-deep-clean clean --dry-run    # Preview only, no deletions; without a terminal it previews what --yes picks
 mac-deep-clean clean --risky      # Include risky categories and items (docker, APFS snapshots; Electron state also needs --deep)
-mac-deep-clean clean --yes        # Non-interactive; selects only safe items unless you add --risky or --category (see What `clean` picks below); .venv/venv and the pre-commit, Poetry and Deno caches always left to the picker
+mac-deep-clean clean --yes        # Non-interactive; selects only safe items unless you add --risky or --category (see What `clean` picks below); .venv/venv and the pre-commit, Poetry, Deno and Android Studio caches and crash reports always left to the picker
 mac-deep-clean clean --category docker
 mac-deep-clean doctor             # Full diagnostic with recommendations
 mac-deep-clean purge              # Walk dev roots, delete node_modules/.venv/target/... (needs a terminal)
@@ -71,7 +71,10 @@ pick, and with neither they print one line, exit 1 and delete nothing. Ctrl+C at
   that category, irreversible ones too. `.venv` and `venv` folders and the pre-commit, Poetry and Deno caches are never picked
   by `--yes`, not even with `--category project-artifacts` or `--category dev-cache`, and neither are local
   test databases, nor unused anonymous Docker volumes, not even with `--category test-databases` or
-  `--category docker`. Poetry's cache (`~/Library/Caches/pypoetry`) also holds the virtualenvs of its
+  `--category docker`, nor Android Studio's caches and the crash reports in `DiagnosticReports`, not even with
+  `--category android` or `--category diagnostic-reports`. Android Studio's caches
+  (`~/Library/Caches/Google/AndroidStudio*`) also hold its LocalHistory, which can be the only copy of a
+  deleted file, and nothing makes a crash report again. Poetry's cache (`~/Library/Caches/pypoetry`) also holds the virtualenvs of its
   projects, and Deno's (`~/Library/Caches/deno`) what programs keep in `localStorage`. The pre-commit caches
   (`~/.cache/pre-commit` and `~/Library/Caches/pre-commit`) also hold pre-commit's `patch*` backups of unstaged
   changes.
@@ -238,7 +241,7 @@ never listed. Review carefully; export anything you care about before cleaning.
 | JetBrains IDEs        | `jetbrains`          | moderate |
 | Spotify               | `spotify`            | safe     |
 | Mail Downloads        | `mail-downloads`     | moderate |
-| Diagnostic Reports    | `diagnostic-reports` | safe     |
+| Diagnostic Reports    | `diagnostic-reports` | moderate |
 | Saved Application State | `saved-app-state`  | safe     |
 | Temp Files            | `temp-files`         | moderate |
 | Trash                 | `trash`              | moderate |

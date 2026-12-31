@@ -58,6 +58,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `clean --yes` no longer deletes `~/Library/Caches/pypoetry` and `~/Library/Caches/deno`. The first holds
   the virtualenvs of Poetry's projects, the second the `localStorage` and KV data of Deno programs. Both
   are picked by hand only, like the pre-commit caches.
+- `clean --yes` no longer deletes Android Studio's caches, which also hold its LocalHistory, nor the crash
+  reports in `~/Library/Logs/DiagnosticReports` and `/Library/Logs/DiagnosticReports`. Nothing makes either
+  again, so both are picked by hand only.
 - `clean` no longer reports the scanned size as freed for Homebrew, unavailable simulators and the
   Docker prune. It books how much the Homebrew download cache and the CoreSimulator `Devices` folder
   shrank, and the `Total reclaimed space` that `docker system prune` prints. A Homebrew cleanup whose

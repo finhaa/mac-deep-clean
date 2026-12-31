@@ -97,7 +97,8 @@ describe('AndroidScanner', () => {
       'Library/Caches/Google/AndroidStudio2024.1',
     ]);
     const studio = results.find((r) => r.path.includes('AndroidStudio'));
-    expect(studio?.risk).toBe('safe');
+    expect(studio).toMatchObject({ risk: 'moderate', byHand: true });
+    expect(studio?.description).toContain('LocalHistory');
     expect(results.find((r) => r.path.endsWith('sdk'))?.risk).toBe('moderate');
   });
 

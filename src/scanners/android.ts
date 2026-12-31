@@ -59,8 +59,10 @@ export class AndroidScanner extends BaseScanner {
           size,
           label: `Android Studio cache: ${name}`,
           category: this.category,
-          risk: 'safe',
-          description: 'Android Studio cache',
+          risk: this.risk,
+          byHand: true,
+          description:
+            'Also holds LocalHistory, maybe the only copy of deleted files; --yes never removes it',
         });
       }
     }

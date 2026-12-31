@@ -225,3 +225,41 @@ describe('ProjectArtifactsScanner.scan sizes a delete may not return in full', (
     ]);
   });
 });
+
+describe('ProjectArtifactsScanner.scan with projects in use', () => {
+  async function idleCheckout(name: string): Promise<string> {
+    const found = await artifact(path.join(root, name, 'node_modules'));
+    const head = path.join(root, name, '.git/HEAD');
+    await fs.mkdir(path.dirname(head), { recursive: true });
+    await fs.writeFile(head, '');
+    const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    await fs.utimes(head, monthAgo, monthAgo);
+    return found;
+  }
+
+  it('leaves the packages of a project in use to a manual pick, and only those', async () => {
+    const busy = await idleCheckout('busy');
+    const idle = await idleCheckout('idle');
+    const s = scanner(root);
+    s.readProcesses = async () => ({
+      folders: [await fs.realpath(path.join(root, 'busy'))],
+      commands: [],
+    });
+
+    const byHand = new Map((await s.scan()).map((r) => [r.path, Boolean(r.byHand)]));
+
+    expect(byHand).toEqual(
+      new Map([
+        [busy, true],
+        [idle, false],
+      ]),
+    );
+  });
+
+  it('leaves everything to a manual pick when the processes cannot be read', async () => {
+    await idleCheckout('idle');
+    const s = scanner(root);
+    s.readProcesses = async () => null;
+    expect((await s.scan()).map((r) => r.byHand)).toEqual([true]);
+  });
+});

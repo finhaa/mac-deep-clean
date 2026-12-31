@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `purge --yes` and `clean --yes` leave the build artifacts of a project in use alone, and the `purge`
+  picker shows them unticked. In use means changed in the last 7 days, in the checkout or in one of its
+  linked worktrees, or open in a running process. What can't be read counts as in use.
 - `service-logs` scanner: Homebrew service logs in `/opt/homebrew/var/log` of 10 MB or more,
   emptied in place so a service holding the file open gives the space back. A file with a second hard
   link is left alone, and a log swapped for a symlink after the scan is refused.

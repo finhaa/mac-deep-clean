@@ -10,6 +10,7 @@ import {
 import type { CleanResult, ScanResult } from '../types.js';
 import { anyAtMost, colorSize, markAtMost, stripControl, truncate } from '../utils/format.js';
 import { isDirectory, resolveDeletionTarget, safeRemove } from '../utils/fs.js';
+import { USED_WITHIN_DAYS } from '../utils/in-use.js';
 import { expandHome } from '../utils/paths.js';
 import { addFailure, removalSummary } from '../utils/removal.js';
 import { NO_TERMINAL, interactive, pickHint } from '../utils/selection.js';
@@ -73,26 +74,31 @@ export async function purgeCommand(options: PurgeOptions = {}): Promise<void> {
   const row = (r: ScanResult) =>
     `${truncate(r.label, 60).padEnd(62)} ${markAtMost(r.size, r.atMost, colorSize)}`;
 
+  const inUse = results.filter((r) => r.byHand && isCheckedByDefault(r.path)).length;
+  const inUseNote = `${inUse} dir(s) of a project in use (changed in the last ${USED_WITHIN_DAYS} days, open in a process, or not readable)`;
+
   let selected: ScanResult[];
 
   // Without a terminal a dry run previews what --yes would take.
   if (options.yes || !interactive()) {
-    selected = results.filter((r) => isCheckedByDefault(r.path));
+    selected = results.filter(pickedByDefault);
     for (const r of selected.slice(0, 30)) {
       console.log(`  ${chalk.grey('•')} ${row(r)}`);
     }
     if (selected.length > 30) {
       console.log(chalk.grey(`  … and ${selected.length - 30} more`));
     }
-    const skipped = results.length - selected.length;
+    const skipped = results.length - selected.length - inUse;
     if (skipped > 0) {
       console.log(chalk.grey(`\nSkipped ${skipped} virtualenv dir(s). ${pickHint()}.`));
     }
+    if (inUse > 0) console.log(chalk.grey(`\nSkipped ${inUseNote}. ${pickHint()}.`));
   } else {
+    if (inUse > 0) console.log(chalk.grey(`Not ticked: ${inUseNote}.\n`));
     const choices = results.map((r, idx) => ({
       name: row(r),
       value: idx,
-      checked: isCheckedByDefault(r.path),
+      checked: pickedByDefault(r),
     }));
 
     const selectedIdx = await checkbox<number>({
@@ -129,6 +135,8 @@ export async function purgeCommand(options: PurgeOptions = {}): Promise<void> {
 
   await deleteAll(selected, options.dryRun ?? false);
 }
+
+const pickedByDefault = (r: ScanResult): boolean => !r.byHand && isCheckedByDefault(r.path);
 
 async function deleteAll(results: ScanResult[], dryRun: boolean): Promise<void> {
   const result: CleanResult = { freed: 0, errors: [] };

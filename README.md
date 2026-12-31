@@ -44,7 +44,7 @@ mac-deep-clean clean --category docker
 mac-deep-clean doctor             # Full diagnostic with recommendations
 mac-deep-clean purge              # Walk dev roots, delete node_modules/.venv/target/... (needs a terminal)
 mac-deep-clean purge --dry-run    # Preview project artifact deletion; without a terminal it previews what --yes picks
-mac-deep-clean purge --yes        # Skip confirmation (leaves .venv/venv for the interactive picker)
+mac-deep-clean purge --yes        # Skip confirmation (leaves .venv/venv and projects in use for the interactive picker)
 mac-deep-clean purge --path ~/work ~/oss
                                   # Override the default dev search roots
 mac-deep-clean purge --exclude ~/code/client-a
@@ -71,7 +71,7 @@ pick, and with neither they print one line, exit 1 and delete nothing. Ctrl+C at
   that category, irreversible ones too. `.venv` and `venv` folders and the pre-commit caches are never picked
   by `--yes`, not even with `--category project-artifacts` or `--category dev-cache`, and neither are local
   test databases, nor unused anonymous Docker volumes, not even with `--category test-databases` or
-  `--category docker`. The pre-commit caches
+  `--category docker`. Build artifacts of a [project in use](#project-in-use) stay too. The pre-commit caches
   (`~/.cache/pre-commit` and `~/Library/Caches/pre-commit`) also hold pre-commit's `patch*` backups of unstaged
   changes.
 
@@ -270,6 +270,12 @@ Plus two extra commands:
   case-insensitive APFS doesn't double-count. If the search runs out of
   time (10 minutes per root), a warning names the root whose results may
   be incomplete.
+  <a id="project-in-use"></a>`--yes` leaves a project in use alone, and the picker shows it unticked:
+  one whose git index, `HEAD` or reflog changed in the last 7 days, in the
+  checkout or in any of its linked worktrees (without git, one that holds a
+  file changed in that time), and one a process runs in or was started from.
+  What can't be read counts as in use. The same holds for
+  `clean --yes --category project-artifacts`.
   `--path` refuses your home folder, system folders and installed-software
   folders such as `/Applications` and `~/Library`.
 - **`duplicates <path>`** — read-only sha256 duplicate file detector,

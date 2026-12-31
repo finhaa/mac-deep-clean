@@ -5,6 +5,7 @@ import type { ScanResult } from '../types.js';
 import { findDirsNamed } from '../utils/find.js';
 import { tildify } from '../utils/format.js';
 import { getSize, isDirectory, pathExists } from '../utils/fs.js';
+import { type Processes, isInUse, readProcesses } from '../utils/in-use.js';
 import {
   HOME,
   HOMES,
@@ -68,6 +69,7 @@ export class ProjectArtifactsScanner extends BaseScanner {
   protectedDirs: string[] | null = null;
   // Where the running tool lives; its own node_modules is found from here.
   ownDir: string = path.dirname(fileURLToPath(import.meta.url));
+  readProcesses: () => Promise<Processes | null> = readProcesses;
 
   async scan(): Promise<ScanResult[]> {
     const roots = await resolveSearchRoots(this.searchRoots);
@@ -95,6 +97,12 @@ export class ProjectArtifactsScanner extends BaseScanner {
           atMost: SHARES_FILES.has(path.basename(target)),
         });
       }
+    }
+
+    // Asked last, because measuring the sizes can take minutes and the answer must still hold at the delete.
+    const processes = results.length > 0 ? await this.readProcesses() : null;
+    for (const result of results) {
+      if (await isInUse(result.path, processes, ARTIFACT_DIRS)) result.byHand = true;
     }
 
     return results.sort((a, b) => b.size - a.size);

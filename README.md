@@ -41,6 +41,7 @@ mac-deep-clean clean --dry-run    # Preview only, no deletions; without a termin
 mac-deep-clean clean --risky      # Include risky categories and items (docker, APFS snapshots; Electron state also needs --deep)
 mac-deep-clean clean --yes        # Non-interactive; selects only safe items unless you add --risky or --category (see What `clean` picks below); .venv/venv and the pre-commit caches always left to the picker
 mac-deep-clean clean --category docker
+mac-deep-clean clean --caches --yes --json   # Only caches on a fixed list, for a scheduled run (see Caches only below)
 mac-deep-clean doctor             # Full diagnostic with recommendations
 mac-deep-clean purge              # Walk dev roots, delete node_modules/.venv/target/... (needs a terminal)
 mac-deep-clean purge --dry-run    # Preview project artifact deletion; without a terminal it previews what --yes picks
@@ -90,6 +91,23 @@ category, as in `clean --category time-machine --yes`, which then picks every it
 - `android`: Android virtual devices (the SDK and its caches are not)
 - `electron`: Electron app state folders, listed only with `--deep`
 - `jetbrains`: JetBrains caches, where LocalHistory lives (the logs are not)
+
+### Caches only
+
+`clean --caches` is meant for a script or a schedule. It does not look at the scanners' categories: it
+takes only the folders listed in `src/utils/cache-list.ts`, and refuses `--risky`, `--deep` and
+`--category`. It needs `--yes` or `--dry-run`.
+
+- A cache is skipped when a process has a file open in it or in its app's data folder, when the app
+  itself runs, or when its package manager runs. The check is repeated right before each folder. If the
+  running processes can't be read, everything is skipped.
+- A folder reached through a symlink is skipped.
+- Left out on purpose, because they hold more than a cache or because projects link into them: the pnpm
+  store, the Bun cache, the Terraform plugin cache, the uv, pre-commit and Deno caches, Poetry's
+  virtualenvs, and the `blob_storage`, `logs` and `Service Worker` folders of Electron apps.
+- A tool that starts while its cache is being deleted may have to download again, or fail once.
+
+`--json` prints one object: `dryRun`, `freed` in bytes, and the lists `removed`, `skipped` and `failed`.
 
 ## What the sizes mean
 

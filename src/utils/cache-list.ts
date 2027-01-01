@@ -23,8 +23,9 @@ const electron = (name: string, folder = name) =>
 /**
  * All that `clean --caches` may delete, written out so that a folder added to a scanner never gets here by
  * itself. An entry must hold nothing but files its owner makes or downloads again, and no project may link
- * into it. That leaves out the pnpm store, Bun and Terraform (projects link into them), pre-commit (keeps
- * unstaged changes), Deno (localStorage), Poetry's virtualenvs, and blob_storage and logs of Electron apps.
+ * into it or load from it. That leaves out the pnpm store, Bun and Terraform (projects link into them), Yarn
+ * (Plug'n'Play projects load their packages from its cache), pre-commit (keeps unstaged changes), Deno
+ * (localStorage), Poetry's virtualenvs, and blob_storage and logs of Electron apps.
  */
 export const CACHES: readonly CacheEntry[] = [
   ...app('Arc', `${SUPPORT}/Arc/User Data`, PROFILE_CACHES, ['Library/Caches/Arc']),
@@ -57,8 +58,6 @@ export const CACHES: readonly CacheEntry[] = [
   { path: '.npm/_cacache', tools: 'npm|npx' },
   // Holds the packages `pnpm dlx` runs from, so a program started from it counts as well.
   { path: 'Library/Caches/pnpm', tools: 'pnpm|pnpx' },
-  { path: 'Library/Caches/Yarn', tools: 'yarn|yarnpkg' },
-  { path: '.cache/yarn', tools: 'yarn|yarnpkg' },
   { path: '.cargo/registry/cache', tools: 'cargo|rustc|rust-analyzer' },
   { path: '.cargo/registry/src', tools: 'cargo|rustc|rust-analyzer' },
   { path: 'go/pkg/mod/cache', tools: 'go|gopls' },

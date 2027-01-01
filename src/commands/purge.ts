@@ -75,7 +75,7 @@ export async function purgeCommand(options: PurgeOptions = {}): Promise<void> {
     `${truncate(r.label, 60).padEnd(62)} ${markAtMost(r.size, r.atMost, colorSize)}`;
 
   const inUse = results.filter((r) => r.byHand && isCheckedByDefault(r.path)).length;
-  const inUseNote = `${inUse} dir(s) of a project in use (changed in the last ${USED_WITHIN_DAYS} days, open in a process, or not readable)`;
+  const inUseNote = `${inUse} dir(s) of a project in use (changed in the last ${USED_WITHIN_DAYS} days, named by a process, without a .git folder of its own, or not readable)`;
 
   let selected: ScanResult[];
 

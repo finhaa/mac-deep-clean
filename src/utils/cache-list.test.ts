@@ -26,6 +26,8 @@ describe('the list of clean --caches', () => {
     '.terraform.d',
     '.cache/uv',
     'Library/Caches/uv',
+    '.cache/yarn',
+    'Library/Caches/Yarn',
     '.cache/pre-commit',
     'Library/Caches/pre-commit',
     'Library/Caches/deno',

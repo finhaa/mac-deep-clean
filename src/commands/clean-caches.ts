@@ -21,14 +21,18 @@ export interface CachesReport {
   failed: Array<{ path: string; error: string }>;
 }
 
-export async function cleanCachesCommand(options: CleanOptions): Promise<void> {
+export async function cleanCachesCommand(
+  options: CleanOptions,
+  run: typeof cleanCaches = cleanCaches,
+): Promise<void> {
   const problem = badOptions(options);
   if (problem) {
     console.error(chalk.red(problem));
     process.exitCode = 1;
     return;
   }
-  const report = await cleanCaches(HOME, options.dryRun ?? false);
+  const report = await run(HOME, options.dryRun ?? false);
+  if (report.failed.length > 0) process.exitCode = 1;
   if (options.json) {
     console.log(JSON.stringify(report, null, 2));
     return;
@@ -113,7 +117,7 @@ export function whyInUse(
     return 'a process was started from it';
   if (app && [...open, ...commands].some((line) => line.includes(`/${app}.app/`)))
     return `${app} is running`;
-  // The name alone, as a program or as a script: npm, npm-cli.js, pip3.12, yarn-1.22.js.
+  // The name alone, as a program or as a script: npm, npm-cli.js, pip3.12.
   const tool = tools && new RegExp(`(^|[\\s/])(${tools})([-.\\d][\\w.-]*)?(\\s|$)`);
   if (tool && commands.some((command) => tool.test(command)))
     return 'its package manager is running';

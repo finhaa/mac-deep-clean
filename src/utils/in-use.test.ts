@@ -2,11 +2,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { type Processes, isInUse, parseCommands, parseLsofNames } from './in-use.js';
+import { type Processes, isInUse, isWholeRead, parseCommands, parseLsofNames } from './in-use.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const IDLE: Processes = { folders: ['/'], commands: ['/sbin/launchd'] };
-const ARTIFACTS = ['node_modules', 'target'];
 
 let root: string;
 
@@ -40,8 +39,7 @@ async function worktree(name: string, daysAgo: number, tree: string): Promise<vo
   await file(`${gitDir}/gitdir`, daysAgo, `${tree}/.git\n`);
 }
 
-const inUse = (target: string, processes: Processes | null = IDLE) =>
-  isInUse(target, processes, ARTIFACTS);
+const inUse = (target: string, processes: Processes | null = IDLE) => isInUse(target, processes);
 
 describe('isInUse by the age of a checkout', () => {
   it('is false for a checkout nobody touched for 8 days', async () => {
@@ -51,13 +49,6 @@ describe('isInUse by the age of a checkout', () => {
   it.each(['HEAD', 'index', 'logs/HEAD'])('is true when only .git/%s is new', async (rel) => {
     const packages = await checkout('app', 8);
     await file(`app/.git/${rel}`, 6);
-    expect(await inUse(packages)).toBe(true);
-  });
-
-  it('finds the checkout above a package of a monorepo', async () => {
-    await checkout('app', 1);
-    const packages = path.join(root, 'app/packages/web/node_modules');
-    await fs.mkdir(packages, { recursive: true });
     expect(await inUse(packages)).toBe(true);
   });
 
@@ -113,6 +104,43 @@ describe('isInUse by running processes', () => {
     expect(await inUse(packages, { ...IDLE, commands })).toBe(true);
   });
 
+  it.each([
+    ['the folder without a slash at the end', 'code --new-window /code/app'],
+    ['a relative argument', 'node app/server.js'],
+    ['the folder in another case', 'node /Code/APP/server.js'],
+    ['an option with the folder in it', 'server --root=app --watch'],
+    ['a workspace file of the same name', 'code /code/app.code-workspace'],
+  ])('is true for a command from elsewhere that holds %s', async (_, command) => {
+    const packages = await checkout('app', 30);
+    expect(await inUse(packages, { ...IDLE, commands: [command] })).toBe(true);
+  });
+
+  it('is true for the working folder in another case', async () => {
+    const packages = await checkout('app', 30);
+    expect(await inUse(packages, { ...IDLE, folders: ['/Code/APP/src'] })).toBe(true);
+  });
+
+  it('is true for an accented name in its other Unicode form', async () => {
+    const packages = await checkout('código', 30);
+    const commands = [`code ${'/code/código'.normalize('NFD')}`];
+    expect(await inUse(packages, { ...IDLE, commands })).toBe(true);
+  });
+
+  it.each(['a+b (old)', '[app]', '$app', 'my app', 'my-app', '.app'])(
+    'takes "%s" as plain text',
+    async (name) => {
+      const packages = await checkout(name, 30);
+      expect(await inUse(packages)).toBe(false);
+      expect(await inUse(packages, { ...IDLE, commands: [`code /code/${name}`] })).toBe(true);
+    },
+  );
+
+  it('is false for the bundle of an app of the same name', async () => {
+    const packages = await checkout('app', 30);
+    const commands = ['/Applications/Slack.app/Contents/MacOS/Slack'];
+    expect(await inUse(packages, { ...IDLE, commands })).toBe(false);
+  });
+
   it('is false for a process above the checkout or in a folder that only shares its first letters', async () => {
     const packages = await checkout('app', 30);
     const processes = {
@@ -132,27 +160,25 @@ describe('isInUse by running processes', () => {
   });
 });
 
-describe('isInUse for a project without git', () => {
-  it('is true when a file deep in the project is new, and false when all are old', async () => {
-    await file('plain/package.json', 30);
+describe('isInUse without an ordinary .git in the project', () => {
+  it('is true for a project without git, however old', async () => {
+    await file('plain/package.json', 300);
     const packages = path.join(root, 'plain/node_modules');
     await fs.mkdir(packages);
-    expect(await inUse(packages)).toBe(false);
-    await file('plain/src/lib/a.ts', 2);
     expect(await inUse(packages)).toBe(true);
   });
 
-  it('does not count the new files a build left in an artifact folder', async () => {
-    await file('plain/package.json', 30);
-    await file('plain/target/out.o', 0);
-    await file('plain/node_modules/dep/index.js', 0);
-    expect(await inUse(path.join(root, 'plain/node_modules'))).toBe(false);
+  it('is true below an idle checkout, whose git data may not be that of the project', async () => {
+    await checkout('home', 300);
+    const packages = path.join(root, 'home/code/app/node_modules');
+    await fs.mkdir(packages, { recursive: true });
+    expect(await inUse(packages)).toBe(true);
   });
 
-  it('still searches a project whose own folder is named like an artifact', async () => {
-    await file('target/src/a.ts', 1);
-    const packages = path.join(root, 'target/node_modules');
-    await fs.mkdir(packages);
+  it('is true when .git is a symlink', async () => {
+    const packages = await checkout('app', 300);
+    await fs.rename(path.join(root, 'app/.git'), path.join(root, 'elsewhere'));
+    await fs.symlink(path.join(root, 'elsewhere'), path.join(root, 'app/.git'));
     expect(await inUse(packages)).toBe(true);
   });
 });
@@ -183,6 +209,32 @@ describe('isInUse when something cannot be read', () => {
 
   it('is true for a target that is gone', async () => {
     expect(await inUse(path.join(root, 'nothing/node_modules'))).toBe(true);
+  });
+});
+
+describe('isWholeRead', () => {
+  const PS = '    1 /sbin/launchd\n  501 node purge\n';
+  const LSOF = 'p1\nfcwd\nn/\np501\nfcwd\nn/code\n';
+
+  it('is true when both lists hold the reader and every record has a path', () => {
+    expect(isWholeRead(PS, LSOF, 501)).toBe(true);
+  });
+
+  it('does not take a socket or a pipe for a record that could not be read', () => {
+    expect(isWholeRead(PS, `${LSOF}f3\nn->0x34c4e383993dae90\nf4\nnlocalhost:3000\n`, 501)).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ['an empty process list', '', LSOF],
+    ['a process list without the reader', '    1 /sbin/launchd\n 5012 node\n', LSOF],
+    ['no open files at all', PS, ''],
+    ['open files without the reader', PS, 'p1\nfcwd\nn/\np5012\nfcwd\nn/code\n'],
+    ['a refused record', PS, `${LSOF}p7\nfcwd\nncwd: Operation not permitted\n`],
+    ['a record with an error', PS, `${LSOF}p7\nfcwd\nncwd|rtd info error: No such process\n`],
+  ])('is false for %s', (_, ps, lsof) => {
+    expect(isWholeRead(ps, lsof, 501)).toBe(false);
   });
 });
 

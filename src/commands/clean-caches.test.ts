@@ -168,7 +168,6 @@ describe('whyInUse', () => {
     [NPM, 'node /opt/homebrew/lib/node_modules/npm/bin/npm-cli.js ci'],
     [NPM, 'npm exec some-server'],
     ['Library/Caches/pnpm', 'node /Users/me/.cache/corepack/v1/pnpm/10.34.7/bin/pnpm.cjs i'],
-    ['Library/Caches/Yarn', 'node /x/yarn-1.22.22.js'],
     ['Library/Caches/pip', '/usr/bin/python3 -m pip install x'],
     ['Library/Caches/pip', '/opt/homebrew/bin/pip3.12 install x'],
     ['.cargo/registry/src', '/Users/me/.cargo/bin/cargo build'],
@@ -188,6 +187,17 @@ describe('whyInUse', () => {
 });
 
 describe('cleanCachesCommand', () => {
+  it.each([
+    ['a delete failed', [{ path: '/c', error: 'boom' }], 1],
+    ['nothing failed', [], undefined],
+  ])('still prints the report and sets the exit status when %s', async (_, failed, code) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const report = { dryRun: false, freed: 0, removed: [], skipped: [], failed };
+    await cleanCachesCommand({ caches: true, yes: true, json: true }, async () => report);
+    expect(process.exitCode).toBe(code);
+    expect(JSON.parse(log.mock.calls[0]?.[0])).toEqual(report);
+  });
+
   it.each([
     [{ json: true, yes: true }],
     [{ caches: true }],

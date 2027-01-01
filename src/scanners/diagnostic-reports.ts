@@ -9,7 +9,7 @@ export class DiagnosticReportsScanner extends BaseScanner {
   readonly name = 'Diagnostic Reports';
   readonly category = 'diagnostic-reports';
   readonly description = 'Crash reports and diagnostic logs';
-  readonly risk = 'safe' as const;
+  readonly risk = 'moderate' as const;
 
   targets: Array<{ path: string; label: string }> = [
     {
@@ -31,7 +31,9 @@ export class DiagnosticReportsScanner extends BaseScanner {
         label: t.label,
         category: this.category,
         risk: this.risk,
-        description: 'Crash reports, hang reports, spindumps',
+        byHand: true,
+        description:
+          'Crash reports, hang reports, spindumps; nothing makes them again, so --yes never removes them',
       });
     }
     return results;

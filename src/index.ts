@@ -37,7 +37,7 @@ program
   )
   .option(
     '-y, --yes',
-    'Skip prompts; selects only safe items unless --risky or --category is set (irreversible items need their own --category; pre-commit caches and .venv/venv are never auto-picked)',
+    'Skip prompts; selects only safe items unless --risky or --category is set (irreversible items need their own --category; pre-commit, Poetry, Deno and Android Studio caches, crash reports and .venv/venv are never auto-picked)',
   )
   .option('-c, --category <name>', 'Only clean a specific category')
   .option(

@@ -28,7 +28,7 @@ const item = {
   size: 900,
   label: target.label,
   category: 'diagnostic-reports',
-  risk: 'safe' as const,
+  risk: 'moderate' as const,
 };
 
 beforeEach(() => {
@@ -46,6 +46,12 @@ describe('DiagnosticReportsScanner', () => {
   it('reports a folder that holds something', async () => {
     fsMock.size = 5;
     expect((await scanner().scan()).map((r) => r.size)).toEqual([5]);
+  });
+
+  it('leaves the reports to a pick by hand', async () => {
+    fsMock.size = 5;
+    const [found] = await scanner().scan();
+    expect(found).toMatchObject({ risk: 'moderate', byHand: true });
   });
 
   it('reports a folder that holds a single byte', async () => {

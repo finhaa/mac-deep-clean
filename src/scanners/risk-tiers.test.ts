@@ -9,7 +9,7 @@ const TIERS: Record<string, 'safe' | 'moderate' | 'risky'> = {
   'browser-cache': 'safe',
   'dev-cache': 'safe',
   docker: 'risky',
-  'diagnostic-reports': 'safe',
+  'diagnostic-reports': 'moderate',
   electron: 'safe',
   homebrew: 'safe',
   jetbrains: 'moderate',

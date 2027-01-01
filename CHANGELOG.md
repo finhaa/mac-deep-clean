@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `clean --caches`, for unattended runs: it takes only caches on a fixed list and skips each one whose app
+  or tool runs. What can't be read counts as running. `--json` prints what was removed, what was skipped
+  and why.
+- `purge --yes` and `clean --yes` leave the build artifacts of a project in use alone, and the `purge`
+  picker shows them unticked. In use means changed in the last 7 days, in the checkout or in one of its
+  linked worktrees, or named by a running process. What can't be read counts as in use, and so does a
+  folder without a `.git` folder right beside it.
 - `service-logs` scanner: Homebrew service logs in `/opt/homebrew/var/log` of 10 MB or more,
   emptied in place so a service holding the file open gives the space back. A file with a second hard
   link is left alone, and a log swapped for a symlink after the scan is refused.

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { createRequire } from 'node:module';
 import { Command } from 'commander';
+import { cleanCachesCommand } from './commands/clean-caches.js';
 import { cleanCommand } from './commands/clean.js';
 import { doctorCommand } from './commands/doctor.js';
 import { duplicatesCommand } from './commands/duplicates.js';
@@ -43,8 +44,13 @@ program
     '--deep',
     'Include Electron app state folders — needs --risky or --category electron, and with --yes only --category electron picks it',
   )
+  .option(
+    '--caches',
+    'Only the caches on a fixed list, each one skipped while its app or tool runs; needs --yes or --dry-run',
+  )
+  .option('--json', 'With --caches: print what was removed, skipped and why as JSON')
   .action(async (opts) => {
-    await cleanCommand(opts);
+    await (opts.caches || opts.json ? cleanCachesCommand(opts) : cleanCommand(opts));
   });
 
 program

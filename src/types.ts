@@ -73,4 +73,6 @@ export interface CleanOptions {
   yes?: boolean;
   category?: string;
   deep?: boolean;
+  caches?: boolean;
+  json?: boolean;
 }

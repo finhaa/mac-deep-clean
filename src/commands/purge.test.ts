@@ -170,6 +170,44 @@ describe('purgeCommand --yes', () => {
   });
 });
 
+describe('purgeCommand with a project in use', () => {
+  const BUSY = '/tmp/mdc-wiring/busy/node_modules';
+  const out = () =>
+    vi
+      .mocked(console.log)
+      .mock.calls.map((c) => c.join(' '))
+      .join('\n');
+
+  beforeEach(() => {
+    state.results = [{ ...art(BUSY), byHand: true }, art(NODE_MODULES), art(VENV)];
+  });
+
+  it('--yes leaves it alone and says so, apart from the virtualenvs', async () => {
+    await purgeCommand({ yes: true });
+    expect(removed()).toEqual([NODE_MODULES]);
+    expect(out()).toContain('Skipped 1 virtualenv dir(s).');
+    expect(out()).toContain('Skipped 1 dir(s) of a project in use');
+  });
+
+  it('shows it unticked in the picker and still deletes it when picked', async () => {
+    vi.mocked(checkbox).mockResolvedValue([0] as never);
+    vi.mocked(confirm).mockResolvedValue(true as never);
+    await purgeCommand({});
+    const { choices } = vi.mocked(checkbox).mock.calls[0]?.[0] as unknown as {
+      choices: { checked: boolean }[];
+    };
+    expect(choices.map((c) => c.checked)).toEqual([false, true, false]);
+    expect(out()).toContain('Not ticked: 1 dir(s) of a project in use');
+    expect(removed()).toEqual([BUSY]);
+  });
+
+  it('says nothing about projects in use when there are none', async () => {
+    state.results = [art(NODE_MODULES)];
+    await purgeCommand({ yes: true });
+    expect(out()).not.toContain('in use');
+  });
+});
+
 describe('purgeCommand options', () => {
   it('expands ~ in --exclude and makes every entry absolute', async () => {
     await purgeCommand({ yes: true, dryRun: true, exclude: ['~/keep', '/abs/dir'] });

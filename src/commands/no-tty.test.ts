@@ -16,6 +16,7 @@ const FAKE_TERMINAL =
   'data:text/javascript,process.stdin.isTTY=true;process.stdin.setRawMode=()=>process.stdin';
 let root: string;
 let home: string;
+let bin: string;
 
 interface Run {
   code: unknown;
@@ -30,7 +31,11 @@ function cli(args: string[], interrupt?: string): Promise<Run> {
     const child = execFile(
       process.execPath,
       [...preload, '--import', 'tsx', 'src/index.ts', ...args],
-      { cwd: repo, env: { ...process.env, HOME: home, FORCE_COLOR: '0' }, timeout: SLOW - 10_000 },
+      {
+        cwd: repo,
+        env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, FORCE_COLOR: '0' },
+        timeout: SLOW - 10_000,
+      },
       (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }),
     );
     if (!interrupt) return;
@@ -57,7 +62,18 @@ beforeAll(async () => {
   root = await fsp.mkdtemp(path.join(fs.realpathSync(os.tmpdir()), 'mdc-notty-'));
   home = path.join(root, 'home');
   await put(path.join(home, '.npm/_cacache/blob'), bigBuffer());
-  await put(path.join(root, 'code/app/package.json'), Buffer.from('{"name":"app"}'));
+  // An idle checkout, so that purge picks it whatever the machine lets ps and lsof read.
+  const head = path.join(root, 'code/app/.git/HEAD');
+  await put(head, Buffer.from('ref: refs/heads/main'));
+  const longAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  await fsp.utimes(head, longAgo, longAgo);
+  bin = path.join(root, 'bin');
+  await fsp.mkdir(bin);
+  // $PPID is the reader, which both lists must hold.
+  await fsp.writeFile(path.join(bin, 'ps'), '#!/bin/sh\necho "$PPID node"\n', { mode: 0o755 });
+  await fsp.writeFile(path.join(bin, 'lsof'), '#!/bin/sh\nprintf "p$PPID\\nfcwd\\nn/\\n"\n', {
+    mode: 0o755,
+  });
   await put(path.join(root, 'code/app/node_modules/pkg/blob'), bigBuffer());
 });
 

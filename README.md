@@ -272,10 +272,16 @@ Plus two extra commands:
   be incomplete.
   <a id="project-in-use"></a>`--yes` leaves a project in use alone, and the picker shows it unticked:
   one whose git index, `HEAD` or reflog changed in the last 7 days, in the
-  checkout or in any of its linked worktrees (without git, one that holds a
-  file changed in that time), and one a process runs in or was started from.
-  What can't be read counts as in use. The same holds for
-  `clean --yes --category project-artifacts`.
+  checkout or in any of its linked worktrees, and one whose folder name
+  appears in the working folder or the command line of a running process.
+  The name alone is enough, in any case, so a project called `web` stays
+  while anything called `web` runs. These count as in use too: artifacts
+  with no ordinary `.git` folder right beside them (a project without git,
+  a package inside a monorepo, a submodule, git data kept elsewhere), and
+  everything when the running processes can't be read whole. Not seen: a
+  program that runs as another user, such as root, and only has its working
+  folder there, and one started through a symlink with another name.
+  The same holds for `clean --yes --category project-artifacts`.
   `--path` refuses your home folder, system folders and installed-software
   folders such as `/Applications` and `~/Library`.
 - **`duplicates <path>`** — read-only sha256 duplicate file detector,

@@ -62,15 +62,18 @@ beforeAll(async () => {
   root = await fsp.mkdtemp(path.join(fs.realpathSync(os.tmpdir()), 'mdc-notty-'));
   home = path.join(root, 'home');
   await put(path.join(home, '.npm/_cacache/blob'), bigBuffer());
-  // An idle project, so that purge picks it: old files, and no process in it whatever the machine lets ps and lsof read.
-  const manifest = path.join(root, 'code/app/package.json');
-  await put(manifest, Buffer.from('{"name":"app"}'));
+  // An idle checkout, so that purge picks it whatever the machine lets ps and lsof read.
+  const head = path.join(root, 'code/app/.git/HEAD');
+  await put(head, Buffer.from('ref: refs/heads/main'));
   const longAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-  await fsp.utimes(manifest, longAgo, longAgo);
+  await fsp.utimes(head, longAgo, longAgo);
   bin = path.join(root, 'bin');
   await fsp.mkdir(bin);
-  await fsp.writeFile(path.join(bin, 'ps'), '#!/bin/sh\necho "1 /sbin/launchd"\n', { mode: 0o755 });
-  await fsp.writeFile(path.join(bin, 'lsof'), '#!/bin/sh\nprintf "p1\\nn/\\n"\n', { mode: 0o755 });
+  // $PPID is the reader, which both lists must hold.
+  await fsp.writeFile(path.join(bin, 'ps'), '#!/bin/sh\necho "$PPID node"\n', { mode: 0o755 });
+  await fsp.writeFile(path.join(bin, 'lsof'), '#!/bin/sh\nprintf "p$PPID\\nfcwd\\nn/\\n"\n', {
+    mode: 0o755,
+  });
   await put(path.join(root, 'code/app/node_modules/pkg/blob'), bigBuffer());
 });
 

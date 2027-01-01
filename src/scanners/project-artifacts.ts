@@ -102,7 +102,7 @@ export class ProjectArtifactsScanner extends BaseScanner {
     // Asked last, because measuring the sizes can take minutes and the answer must still hold at the delete.
     const processes = results.length > 0 ? await this.readProcesses() : null;
     for (const result of results) {
-      if (await isInUse(result.path, processes, ARTIFACT_DIRS)) result.byHand = true;
+      if (await isInUse(result.path, processes)) result.byHand = true;
     }
 
     return results.sort((a, b) => b.size - a.size);

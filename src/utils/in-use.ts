@@ -2,7 +2,6 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { isInside } from './paths.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -15,7 +14,7 @@ export interface Processes {
   commands: string[];
 }
 
-/** Null when the running processes cannot be read. */
+/** Null when the running processes cannot be read, or not all of them. */
 export async function readProcesses(): Promise<Processes | null> {
   const options = {
     timeout: 30_000,
@@ -26,12 +25,26 @@ export async function readProcesses(): Promise<Processes | null> {
     // ps goes first: lsof exits 0 and says nothing about the processes a sandbox hides, where ps fails.
     const ps = await execFileAsync('ps', ['-axww', '-o', 'pid=,command='], options);
     const lsof = await execFileAsync('lsof', ['-w', '-n', '-P', '-d', 'cwd', '-Fn'], options);
-    const folders = parseLsofNames(lsof.stdout);
-    if (folders.length === 0) return null;
-    return { folders, commands: parseCommands(ps.stdout, [process.pid, process.ppid]) };
+    if (!isWholeRead(ps.stdout, lsof.stdout, process.pid)) return null;
+    return {
+      folders: parseLsofNames(lsof.stdout),
+      commands: parseCommands(ps.stdout, [process.pid, process.ppid]),
+    };
   } catch {
     return null;
   }
+}
+
+/**
+ * Both commands can exit 0 with a part of the answer. A read counts as whole when both lists hold the reader
+ * itself and lsof names no record it could not read, which it writes as text where the path belongs.
+ */
+export function isWholeRead(ps: string, lsof: string, ownPid: number): boolean {
+  return (
+    new RegExp(`^\\s*${ownPid}\\s`, 'm').test(ps) &&
+    new RegExp(`^p${ownPid}$`, 'm').test(lsof) &&
+    !/^n[^/].*(?:info error:|not permitted|denied)/im.test(lsof)
+  );
 }
 
 const LSOF_ESCAPES: Record<string, string> = {
@@ -68,42 +81,31 @@ export function parseCommands(stdout: string, skipPids: number[]): string[] {
 }
 
 /**
- * True when the project that holds `target` changed in the last days, or a process runs in it or from it.
- * Whatever cannot be read counts as in use. `artifactDirs` are not searched in a project without git.
+ * False only for a main checkout with its git data in an ordinary `.git` folder, that did not change in the
+ * last days and that no process names. Everything else counts as in use, also what cannot be read.
  */
-export async function isInUse(
-  target: string,
-  processes: Processes | null,
-  artifactDirs: readonly string[],
-): Promise<boolean> {
+export async function isInUse(target: string, processes: Processes | null): Promise<boolean> {
   if (!processes) return true;
   try {
-    const folder = path.dirname(await fs.realpath(target));
-    const checkout = await findCheckout(folder);
-    const { trees, changed } = checkout
-      ? await readCheckout(checkout)
-      : { trees: [folder], changed: await hasNewFile(folder, artifactDirs) };
-    return changed || trees.some((tree) => runsIn(tree, processes));
+    const checkout = path.dirname(await fs.realpath(target));
+    // A .git file is a linked worktree or a submodule. No .git can mean git data kept elsewhere (GIT_DIR).
+    if (!(await fs.lstat(path.join(checkout, '.git'))).isDirectory()) return true;
+    const { trees, changed } = await readCheckout(checkout);
+    return changed || trees.some((tree) => isNamed(tree, processes));
   } catch {
     return true;
   }
 }
 
-function runsIn(tree: string, { folders, commands }: Processes): boolean {
-  return (
-    folders.some((folder) => isInside(tree, folder)) ||
-    commands.some((command) => command.includes(`${tree}/`))
-  );
-}
-
-async function findCheckout(start: string): Promise<string | null> {
-  for (let dir = start; ; dir = path.dirname(dir)) {
-    const git = await orNull(fs.lstat(path.join(dir, '.git')));
-    // A .git file is a linked worktree or a submodule, which purge leaves alone everywhere else too.
-    if (git && !git.isDirectory()) throw new Error(`${dir} is not a main checkout`);
-    if (git) return dir;
-    if (dir === path.dirname(dir)) return null;
-  }
+// The bare name is enough: a relative argument, another case or a missing slash at the end still names the
+// folder. It also holds back a project that only shares its name with something that runs.
+function isNamed(tree: string, { folders, commands }: Processes): boolean {
+  const name = path
+    .basename(tree)
+    .normalize('NFC')
+    .replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+  const named = new RegExp(`(?<![\\p{L}\\p{N}_.-])${name}(?![\\p{L}\\p{N}_-])`, 'iu');
+  return [...folders, ...commands].some((line) => named.test(line.normalize('NFC')));
 }
 
 // A linked worktree can use the packages of the main checkout, and its commits touch only its own folder
@@ -132,19 +134,6 @@ async function readCheckout(checkout: string): Promise<{ trees: string[]; change
     }
   }
   return { trees, changed: false };
-}
-
-async function hasNewFile(folder: string, artifactDirs: readonly string[]): Promise<boolean> {
-  const names = artifactDirs.flatMap((name, i) =>
-    i === 0 ? ['-name', name] : ['-o', '-name', name],
-  );
-  // -mindepth keeps a project that is itself called `target` or `venv` from being pruned whole.
-  const skip = ['-mindepth', '1', '(', ...names, ')', '-prune', '-o'];
-  const newFile = ['-type', 'f', '-mtime', `-${USED_WITHIN_DAYS}`, '-print', '-quit'];
-  const { stdout } = await execFileAsync('find', [folder, ...skip, ...newFile], {
-    timeout: 60_000,
-  });
-  return stdout !== '';
 }
 
 /** Null only when the file is not there; any other error is thrown. */

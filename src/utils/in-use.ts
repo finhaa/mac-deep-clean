@@ -14,8 +14,27 @@ export interface Processes {
   commands: string[];
 }
 
+export interface Running {
+  /** Every file and folder that a process the user may look at has open, programs included. */
+  open: string[];
+  commands: string[];
+}
+
 /** Null when the running processes cannot be read, or not all of them. */
 export async function readProcesses(): Promise<Processes | null> {
+  const read = await readPsAndLsof(['-d', 'cwd']);
+  return read && { folders: read.names, commands: read.commands };
+}
+
+/** Null when the running processes cannot be read, or not all of them. */
+export async function readRunning(): Promise<Running | null> {
+  const read = await readPsAndLsof([]);
+  return read && { open: [...new Set(read.names)], commands: read.commands };
+}
+
+async function readPsAndLsof(
+  only: string[],
+): Promise<{ names: string[]; commands: string[] } | null> {
   const options = {
     timeout: 30_000,
     maxBuffer: 64 * 1024 * 1024,
@@ -24,10 +43,10 @@ export async function readProcesses(): Promise<Processes | null> {
   try {
     // ps goes first: lsof exits 0 and says nothing about the processes a sandbox hides, where ps fails.
     const ps = await execFileAsync('ps', ['-axww', '-o', 'pid=,command='], options);
-    const lsof = await execFileAsync('lsof', ['-w', '-n', '-P', '-d', 'cwd', '-Fn'], options);
+    const lsof = await execFileAsync('lsof', ['-w', '-n', '-P', ...only, '-Fn'], options);
     if (!isWholeRead(ps.stdout, lsof.stdout, process.pid)) return null;
     return {
-      folders: parseLsofNames(lsof.stdout),
+      names: parseLsofNames(lsof.stdout),
       commands: parseCommands(ps.stdout, [process.pid, process.ppid]),
     };
   } catch {
